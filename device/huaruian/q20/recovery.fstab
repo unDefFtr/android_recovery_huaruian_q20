@@ -1,0 +1,9 @@
+# Recovery only. First stage retains the separate OEM fstabs and GSI keys.
+system  /system_root  ext4  ro  wait,logical,slotselect
+vendor  /vendor       ext4  ro  wait,logical,slotselect
+product /product      ext4  ro  wait,logical,slotselect
+/dev/block/by-name/md_udc   /metadata ext4 ro,nosuid,nodev,noatime wait
+/dev/block/by-name/userdata /data     ext4 ro,nosuid,nodev,noatime,inlinecrypt wait,latemount,fileencryption=aes-256-xts:aes-256-cts:v2
+/dev/block/by-name/para     /misc     emmc defaults defaults
+/dev/block/by-name/boot     /boot     emmc defaults slotselect
+/dev/block/by-name/dtbo     /dtbo     emmc defaults slotselect

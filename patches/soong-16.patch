@@ -1,0 +1,2944 @@
+diff --git a/external/jacoco/Android.bp b/external/jacoco/Android.bp
+index eab7da7..ec99392 100644
+--- a/external/jacoco/Android.bp
++++ b/external/jacoco/Android.bp
+@@ -97,7 +97,7 @@ java_library {
+                     "apps_only",
+                 ],
+             },
+-        },
++        }
+     },
+ 
+     // In order to include Jacoco in core libraries, we cannot depend on
+@@ -128,18 +128,6 @@ droidstubs {
+         "org.jacoco.agent.rt/src/org/jacoco/agent/rt/internal/Offline.java",
+         "org.jacoco.core/src/org/jacoco/core/data/IExecutionData.java",
+     ],
+-
+-    // Use the compatibility check properties to supply the previously released API to which
+-    // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-    check_api: {
+-        last_released: {
+-            enabled: false,
+-            // Use special target to indicate that the previously released API is actually
+-            // missing.
+-            api_file: ":default-unsafe-ignore-missing-latest-api",
+-            removed_api_file: ":default-unsafe-ignore-missing-latest-api",
+-        },
+-    },
+ }
+ 
+ // A stubs target containing the parts of JaCoCo that we need to add to the hidden API whitelist.
+diff --git a/external/kotlinx.atomicfu/Android.bp b/external/kotlinx.atomicfu/Android.bp
+index 18b40f6..2c80b65 100644
+--- a/external/kotlinx.atomicfu/Android.bp
++++ b/external/kotlinx.atomicfu/Android.bp
+@@ -39,7 +39,4 @@ java_library {
+         "//apex_available:platform",
+         "//apex_available:anyapex",
+     ],
+-    // atomicfu is used during compilation of the kotlin-incremental-client.
+-    // It therefore can not itself be incremental.
+-    kotlin_incremental: false,
+ }
+diff --git a/external/kotlinx.coroutines/Android.bp b/external/kotlinx.coroutines/Android.bp
+index 72b3dc6..90ea70b 100644
+--- a/external/kotlinx.coroutines/Android.bp
++++ b/external/kotlinx.coroutines/Android.bp
+@@ -83,7 +83,6 @@ java_library_host {
+         "//apex_available:anyapex",
+     ],
+     kotlin_lang_version: "2",
+-    kotlin_incremental: false,
+ }
+ 
+ // Expose the host library to Android targets. This is generally an unsafe operation; in using
+@@ -113,7 +112,6 @@ java_library {
+         "//apex_available:anyapex",
+     ],
+     visibility: ["//visibility:public"],
+-    kotlin_incremental: false,
+ }
+ 
+ java_library {
+diff --git a/external/kotlinx.serialization/Android.bp b/external/kotlinx.serialization/Android.bp
+index b71e62c..51b8635 100644
+--- a/external/kotlinx.serialization/Android.bp
++++ b/external/kotlinx.serialization/Android.bp
+@@ -5,25 +5,22 @@ java_library {
+     srcs: ["core/jvmMain/src/kotlinx/serialization/**/*.kt"],
+     common_srcs: ["core/commonMain/src/kotlinx/serialization/**/*.kt"],
+     kotlincflags: [
+-        "-Xexpect-actual-classes",
+         "-Xmulti-platform",
+-        "-Xjvm-default=all-compatibility",
+-        "-opt-in=kotlin.ExperimentalMultiplatform",
++        "-Xexpect-actual-classes",
+         "-opt-in=kotlin.ExperimentalStdlibApi",
++        "-opt-in=kotlin.ExperimentalMultiplatform",
++        "-opt-in=kotlinx.serialization.internal.CoreFriendModuleApi",
+         "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
+         "-opt-in=kotlinx.serialization.InternalSerializationApi",
+-        "-opt-in=kotlinx.serialization.internal.CoreFriendModuleApi",
+-        "-opt-in=kotlinx.serialization.SealedSerializationApi",
+     ],
+     optimize: {
+         proguard_flags_files: ["rules/*"],
+         export_proguard_flags_files: true,
+     },
+     apex_available: [
+-        "//apex_available:anyapex",
+         "//apex_available:platform",
++        "//apex_available:anyapex",
+     ],
+-    manifest: ":kotlinx_serialization_core_manifest",
+ }
+ 
+ java_library {
+@@ -33,57 +30,18 @@ java_library {
+     srcs: ["formats/json/jvmMain/src/kotlinx/serialization/**/*.kt"],
+     common_srcs: ["formats/json/commonMain/src/kotlinx/serialization/**/*.kt"],
+     kotlincflags: [
+-        "-Xexpect-actual-classes",
+         "-Xmulti-platform",
+-        "-Xjvm-default=all-compatibility",
+-        "-opt-in=kotlin.ExperimentalMultiplatform",
++        "-Xexpect-actual-classes",
+         "-opt-in=kotlin.ExperimentalStdlibApi",
+-        "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
+-        "-opt-in=kotlinx.serialization.InternalSerializationApi",
++        "-opt-in=kotlin.ExperimentalMultiplatform",
+         "-opt-in=kotlinx.serialization.internal.CoreFriendModuleApi",
+         "-opt-in=kotlinx.serialization.json.internal.JsonFriendModuleApi",
+-        "-opt-in=kotlinx.serialization.SealedSerializationApi",
++        "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
++        "-opt-in=kotlinx.serialization.InternalSerializationApi",
+     ],
+     static_libs: ["kotlinx_serialization_core"],
+     apex_available: [
+-        "//apex_available:anyapex",
+         "//apex_available:platform",
++        "//apex_available:anyapex",
+     ],
+ }
+-
+-// Compute the contents of the MANIFEST.MF file for kotlinx_serialization_core.
+-// This should produce similar results to the logic in core/build.gradle.kts.
+-genrule {
+-    name: "kotlinx_serialization_core_manifest",
+-    tool_files: ["android_generate_manifest.sh"],
+-    srcs: [
+-        "METADATA",
+-        "core/build.gradle.kts",
+-    ],
+-    out: ["kotlinx_serialization_core_manifest.txt"],
+-    cmd: "$(location android_generate_manifest.sh) $(location METADATA) $(location core/build.gradle.kts) > $(out)",
+-}
+-
+-java_test {
+-    name: "kotlinx_serialization_core_test",
+-    host_supported: true,
+-    srcs: ["core/jvmTest/src/**/*.kt"],
+-    common_srcs: ["core/commonTest/src/**/*.kt"],
+-    associates: ["kotlinx_serialization_core"],
+-    static_libs: [
+-        "kotlinx_serialization_core",
+-        "kotlin-reflect",
+-        "kotlin-test",
+-        "junit",
+-    ],
+-    kotlincflags: [
+-        "-Xmulti-platform",
+-        "-Xexpect-actual-classes",
+-        "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
+-        "-opt-in=kotlinx.serialization.InternalSerializationApi",
+-        "-opt-in=kotlinx.serialization.SealedSerializationApi",
+-    ],
+-    kotlin_plugins: ["kotlin-serialize-compiler-plugin"],
+-    test_suites: ["general-tests"],
+-    device_common_data: [":cts-dalvik-device-test-runner"],
+-}
+diff --git a/external/roboto-fonts/Android.bp b/external/roboto-fonts/Android.bp
+index 77e7856..332cf4f 100644
+--- a/external/roboto-fonts/Android.bp
++++ b/external/roboto-fonts/Android.bp
+@@ -24,7 +24,6 @@ license {
+     visibility: [":__subpackages__"],
+     license_kinds: [
+         "SPDX-license-identifier-Apache-2.0",
+-        "SPDX-license-identifier-OFL",
+     ],
+     license_text: [
+         "NOTICE",
+@@ -34,17 +33,15 @@ license {
+ filegroup {
+     name: "recovery_roboto-fonts_dep",
+     export_to_make_var: "recovery_roboto-fonts_dep",
+-    srcs: ["font/3.005/Roboto-Regular.ttf"],
++    srcs: [
++        "*.otf",
++        "*.ttf",
++    ],
+ }
+ 
+ prebuilt_font {
+     name: "Roboto-Regular.ttf",
+-    src: select(release_flag("RELEASE_PACKAGE_ROBOTO_FONT_VERSION"), {
+-        "3.005": "font/3.005/Roboto-Regular.ttf",
+-        "3.011": "font/3.011/Roboto-Regular.ttf",
+-        default: "font/3.005/Roboto-Regular.ttf",
+-    }),
+-
++    src: "Roboto-Regular.ttf",
+     // These symlinks are for backward compatibility.
+     symlinks: [
+         "DroidSans.ttf",
+diff --git a/libcore/JavaLibrary.bp b/libcore/JavaLibrary.bp
+index 8eb2461..a7e2332 100644
+--- a/libcore/JavaLibrary.bp
++++ b/libcore/JavaLibrary.bp
+@@ -107,32 +107,11 @@ rewrite_openjdk_doc_links = "sed -E 's" +
+ gensrcs {
+     name: "core_oj_api_files",
+     cmd: rewrite_openjdk_doc_links,
+-    srcs: [
+-        ":openjdk_javadoc_files",
+-        ":openjdk_api_only_files",
+-    ],
+-    exclude_srcs: [
+-        // OpenJDK 11 changed some methods in Path from abstract to default, and affects app compat.
+-        // b/236956396 explains how an Android app could be broken on older Android versions.
+-        // We can't simply remove the default modifier because other OpenJDK codes depend on it.
+-        // The temp workaround here is to publish the abstract methods in the SDK, but keep default
+-        // method implementation in the libcore.
+-        // See "openjdk_api_only_files" for the published API surface.
+-        "ojluni/src/main/java/java/nio/file/Path.java",
+-    ],
++    srcs: [":openjdk_javadoc_files"],
+     output_extension: "java",
+ }
+ 
+-filegroup {
+-    name: "openjdk_api_only_files",
+-    licenses: ["libcore_ojluni_src_main_license"],
+-    srcs: [
+-        "ojluni/src/main/api_only/java/nio/file/Path.java",
+-    ],
+-    path: "ojluni/src/main/api_only/",
+-}
+-
+-// The source files that go into core-libart.
++// The source files that go into core-libart.l
+ filegroup {
+     name: "core_libart_java_files",
+     visibility: [
+@@ -218,31 +197,6 @@ java_defaults {
+ // Build for the target (device).
+ //
+ 
+-// There's some duplication of settings from framework-module-defaults, which
+-// cannot be used here.
+-java_defaults {
+-    name: "core_r8_optimize_defaults",
+-    defaults_visibility: ["//visibility:public"],
+-
+-    optimize: {
+-        enabled: true,
+-        shrink: false,
+-        optimize: false,
+-        obfuscate: false,
+-        protect_api_surface: true,
+-        proguard_compatibility: false,
+-        ignore_warnings: false,
+-        proguard_flags_files: [
+-            ":framework-sdk-proguard-rules",
+-        ],
+-    },
+-
+-    dxflags: [
+-        // For parity with d8, which enables debug info by default.
+-        "--debug",
+-    ],
+-}
+-
+ // A target used to bootstrap compilation for the core library.
+ //
+ // See core-all-system-modules for more details.
+@@ -262,6 +216,7 @@ java_library {
+         // framework-metalava-annotations contain annotations output by Metalava
+         // in stubs, e.g. @android.annotation.Nullable.
+         ":framework-metalava-annotations",
++        ":openjdk_lambda_stub_files",
+         ":app-compat-annotations-source",
+ 
+         // Use the okhttp source too to allow libcore code to reference it
+@@ -306,12 +261,12 @@ platform_compat_config {
+ 
+ // A system modules definition for use by core library targets only. It only
+ // contains the core-all jar, which contains the classes that end up in core-oj,
+-// core-libart, and okhttp, as well as the lambda stubs needed to compile Java
+-// lambda code. It does not contain other parts of core library like conscrypt,
+-// bouncycastle, etc. This system_modules definition is used to bootstrap
+-// compilation for other parts of the core library like core-oj, core-libart,
+-// conscrypt, bouncycastle, etc. It is also used to compile Libcore tests, as
+-// well as ART Java tests (run-tests).
++// core-libart as well as the lambda stubs needed to compile Java lambda code.
++// It does not contain other parts of core library like conscrypt, bouncycastle,
++// etc. This system_modules definition is used to bootstrap compilation for
++// other parts of the core library like core-oj, core-libart, conscrypt,
++// bouncycastle, etc. It is also used to compile Libcore tests, as well as ART
++// Java tests (run-tests).
+ java_system_modules {
+     name: "core-all-system-modules",
+ 
+@@ -331,7 +286,6 @@ java_system_modules {
+         "//frameworks/libs/modules-utils/java",
+         "//libcore:__subpackages__",
+         "//tools/platform-compat/java/android/compat/annotation",
+-        "//packages/modules/Virtualization/libs/framework-virtualization",
+     ],
+ 
+     libs: ["core-all"],
+@@ -353,10 +307,7 @@ java_library {
+         "com.android.art",
+         "com.android.art.debug",
+     ],
+-    defaults: [
+-        "core_r8_optimize_defaults",
+-        "libcore_java_defaults",
+-    ],
++    defaults: ["libcore_java_defaults"],
+     installable: true,
+     hostdex: true,
+ 
+@@ -367,15 +318,6 @@ java_library {
+     system_modules: "core-all-system-modules",
+     patch_module: "java.base",
+ 
+-    optimize: {
+-        exclude: "r8_exclude_classes.txt",
+-        // core-all contains all the symbols in core-oj, so they'll conflict
+-        // when it's used as a library to build that same library if R8
+-        // reference them as --libs. This makes R8 import them through
+-        // --classpath instead, which allows overrides.
+-        import_libraries_as_classpath: true,
+-    },
+-
+     jacoco: {
+         exclude_filter: [
+             "java.lang.Class",
+@@ -429,10 +371,7 @@ java_library {
+         "com.android.art",
+         "com.android.art.debug",
+     ],
+-    defaults: [
+-        "core_r8_optimize_defaults",
+-        "libcore_java_defaults",
+-    ],
++    defaults: ["libcore_java_defaults"],
+     installable: true,
+     hostdex: true,
+ 
+@@ -446,10 +385,6 @@ java_library {
+     system_modules: "core-all-system-modules",
+     patch_module: "java.base",
+ 
+-    optimize: {
+-        exclude: "r8_exclude_classes.txt",
+-    },
+-
+     jacoco: {
+         exclude_filter: [
+             "java.lang.DexCache",
+@@ -554,12 +489,10 @@ java_defaults {
+ // contains lambdas. This contains all classes / methods required by javac
+ // when generating invoke-dynamic lambda implementation code, even those that
+ // are also in the public SDK API from API level 26 onwards.
+-//
+-// This version is always built from source.
+ java_library {
+-    name: "core-lambda-stubs-src",
++    name: "core-lambda-stubs",
+     visibility: [
+-        "//development/build",
++        "//visibility:public",
+     ],
+     defaults: ["core_lambda_stubs_defaults"],
+     srcs: [
+@@ -572,26 +505,6 @@ java_library {
+     is_stubs_module: true,
+ }
+ 
+-// Creates a jar that exists to satisfy javac when compiling source code that
+-// contains lambdas. This contains all classes / methods required by javac
+-// when generating invoke-dynamic lambda implementation code, even those that
+-// are also in the public SDK API from API level 26 onwards.
+-//
+-// This version may be replaced by a prebuilt version from the ART module SDK
+-// depending on the product config.
+-java_library {
+-    name: "core-lambda-stubs",
+-    visibility: [
+-        "//visibility:public",
+-    ],
+-    defaults: ["core_lambda_stubs_defaults"],
+-    static_libs: ["core-lambda-stubs-src"],
+-    // This jar is packaged as part of the SDK, use -target 8 so that it works
+-    // with old JDKs.
+-    java_version: "1.8",
+-    is_stubs_module: true,
+-}
+-
+ // An alternative to core-lambda-stubs that omits openjdk_lambda_duplicate_stub_files
+ // because those classes are also part of the core library public SDK API
+ // (since API level 26).
+@@ -627,6 +540,8 @@ java_library {
+         "//frameworks/base/api",
+     ],
+     defaults: ["libcore_java_defaults"],
++    srcs: [
++    ],
+     hostdex: true,
+     sdk_version: "none",
+     system_modules: "core-all-system-modules",
+@@ -707,7 +622,6 @@ java_library_static {
+     visibility: [
+         "//art/build/sdk",
+         "//cts/apps/CtsVerifier",
+-        "//cts/tests/libcore/net",
+         "//cts/tests/tests/keystore",
+         "//cts/tests/tests/net",
+         "//cts/hostsidetests/statsdatom/apps/statsdapp",
+@@ -778,7 +692,6 @@ java_test {
+             "-Xep:ModifyingCollectionWithItself:WARN",
+             "-Xep:ReturnValueIgnored:WARN",
+             "-Xep:HashtableContains:WARN",
+-            "-Xep:BoxedPrimitiveEquality:WARN",
+         ],
+     },
+ }
+@@ -1057,6 +970,27 @@ filegroup {
+     ],
+ }
+ 
++// A special set of stubs containing the minimal set of self consistent
++// classes for which a system module can be created. Every system module must
++// contain the java.lang classes so the set was constructed by starting with
++// the java.lang classes and then adding their transitive dependencies without
++// splitting packages. So, if one class from a package is used then all classes
++// in that package were added to the set.
++//
++// Needed for java-current-stubs-system-modules.
++droidstubs {
++    name: "java-current-stubs-source",
++    srcs: [
++        ":core_oj_api_files",
++        ":core_libart_api_files",
++    ],
++    installable: false,
++    sdk_version: "none",
++    system_modules: "none",
++
++    args: "--stub-packages java.*:javax.*:org.w3c.dom.*:org.xml.sax.*",
++}
++
+ // Generates stub files for the classes exposed in the public API, without
+ // javadoc. This can be used as a starting point for adding a new file to
+ // libcore/luni/annotations/flagged_api.
+@@ -1075,18 +1009,6 @@ droidstubs {
+         "--exclude-documentation-from-stubs",
+         "--show-for-stub-purposes-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES\\)",
+     ],
+-
+-    // Use the compatibility check properties to supply the previously released API to which
+-    // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-    check_api: {
+-        last_released: {
+-            enabled: false,
+-            // Use special target to indicate that the previously released API is actually
+-            // missing.
+-            api_file: ":default-unsafe-ignore-missing-latest-api",
+-            removed_api_file: ":default-unsafe-ignore-missing-latest-api",
+-        },
+-    },
+ }
+ 
+ // Separate @FlaggedApi annotations for luni/ to avoid a circular dependency between
+@@ -1094,7 +1016,29 @@ droidstubs {
+ droiddoc_exported_dir {
+     name: "luni-annotated-flagged-stubs",
+     path: "luni/annotations/flagged_api",
+-    visibility: ["//libcore:__subpackages__"],
++    visibility: ["//visibility:private"],
++}
++
++java_library {
++    name: "java.current.stubs",
++    srcs: [":java-current-stubs-source"],
++    errorprone: {
++        javacflags: [
++            "-Xep:MissingOverride:OFF",
++        ],
++    },
++    patch_module: "java.base",
++    sdk_version: "none",
++    system_modules: "none",
++}
++
++// A special set of system modules needed to build art.module.public.api
++java_system_modules {
++    name: "java-current-stubs-system-modules",
++    libs: [
++        // Minimal set of classes required for a system module.
++        "java.current.stubs",
++    ],
+ }
+ 
+ java_library {
+@@ -1108,7 +1052,6 @@ java_library {
+     visibility: [
+         "//art/build/flags",
+         "//libcore:__subpackages__",
+-        "//external/conscrypt:__subpackages__",
+     ],
+ }
+ 
+@@ -1120,7 +1063,6 @@ aconfig_declarations {
+     srcs: ["libcore.aconfig"],
+     visibility: [
+         "//libcore:__subpackages__",
+-        "//external/conscrypt",
+         "//frameworks/base",
+     ],
+ }
+@@ -1146,7 +1088,7 @@ java_library {
+     system_modules: "libcore-bootstrap-core-current-from-text-system-modules",
+     installable: false,
+     visibility: [
+-        "//libcore:__subpackages__",
++        "//visibility:private",
+     ],
+ }
+ 
+@@ -1174,7 +1116,7 @@ java_aconfig_library {
+     sdk_version: "none",
+     patch_module: "java.base",
+     installable: false,
+-    visibility: ["//libcore:__subpackages__"],
++    visibility: ["//visibility:private"],
+ }
+ 
+ java_aconfig_library {
+@@ -1184,7 +1126,7 @@ java_aconfig_library {
+     sdk_version: "none",
+     patch_module: "java.base",
+     installable: false,
+-    visibility: ["//libcore:__subpackages__"],
++    visibility: ["//visibility:private"],
+ }
+ 
+ java_aconfig_library {
+@@ -1204,21 +1146,6 @@ java_aconfig_library {
+     ],
+ }
+ 
+-cc_aconfig_library {
+-    name: "libcore-aconfig-flags-native-lib",
+-    aconfig_declarations: "libcore-aconfig-flags",
+-    host_supported: true,
+-    min_sdk_version: "31",
+-    apex_available: [
+-        "//apex_available:platform",
+-        "//apex_available:anyapex",
+-    ],
+-    visibility: [
+-        "//art:__subpackages__",
+-        "//libcore:__subpackages__",
+-    ],
+-}
+-
+ // Define the public SDK API provided by the ART module.
+ java_sdk_library {
+     name: "art.module.public.api",
+@@ -1303,7 +1230,7 @@ java_sdk_library {
+     },
+     patch_module: "java.base",
+     sdk_version: "none",
+-    system_modules: "none",
++    system_modules: "java-current-stubs-system-modules",
+     // The base name for the artifacts that are automatically published to the
+     // dist and which end up in one of the sub-directories of prebuilts/sdk.
+     // As long as this matches the name of the artifacts in prebuilts/sdk then
+@@ -1343,18 +1270,6 @@ droidstubs {
+     validate_nullability_from_list: "nullability_annotated_classes.txt",
+     // The expected set of warnings about missing annotations:
+     check_nullability_warnings: "nullability_warnings.txt",
+-
+-    // Use the compatibility check properties to supply the previously released API to which
+-    // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-    check_api: {
+-        last_released: {
+-            enabled: false,
+-            // Use special target to indicate that the previously released API is actually
+-            // missing.
+-            api_file: ":default-unsafe-ignore-missing-latest-api",
+-            removed_api_file: ":default-unsafe-ignore-missing-latest-api",
+-        },
+-    },
+ }
+ 
+ // A special set of system modules for building the following library for use
+diff --git a/libcore/mmodules/intracoreapi/Android.bp b/libcore/mmodules/intracoreapi/Android.bp
+index a3481c2..4f7ca2a 100644
+--- a/libcore/mmodules/intracoreapi/Android.bp
++++ b/libcore/mmodules/intracoreapi/Android.bp
+@@ -63,28 +63,20 @@ java_sdk_library {
+     ],
+     srcs: [
+         ":art_module_api_files",
+-        ":app-compat-annotations-source",
+     ],
+     stub_only_libs: [
+         "stub-annotations",
+     ],
+-    libs: [
+-        // Put framework-api-annotations into libs to avoid exposing the definition of framework's
+-        // annotations from libcore (wrong place) instead of framework (correct place).
+-        "libcore-bootstrap-lib-for-flags-lib",
+-        "art-aconfig-flags-java-lib-for-core-all-only",
+-        "libcore-aconfig-flags-lib-for-core-all-only",
+-    ],
+-    aconfig_declarations: [
+-        "art-aconfig-flags-java-lib-for-core-all-only",
+-        "libcore-aconfig-flags-lib-for-core-all-only",
+-    ],
+     api_dir: "api/intra",
+     api_only: true,
+     annotations_enabled: true,
+     droiddoc_options: [
+         "--hide-annotation libcore.api.Hide",
+         "--show-single-annotation libcore.api.IntraCoreApi",
++        // Exclude FlaggedApi as Metalava cannot resolve the flags reference
++        // because this is not given the flags library on the classpath as
++        // doing so creates a cycle.
++        "--exclude-annotation android.annotation.FlaggedApi",
+     ],
+ 
+     public: {
+@@ -92,10 +84,7 @@ java_sdk_library {
+         api_surface: "intra-core",
+     },
+ 
+-    merge_inclusion_annotations_dirs: [
+-        "luni-annotated-flagged-stubs",
+-        "ojluni-annotated-mmodule-stubs",
+-    ],
++    merge_inclusion_annotations_dirs: ["ojluni-annotated-mmodule-stubs"],
+ 
+     sdk_version: "none",
+     system_modules: "none",
+diff --git a/libcore/openjdk_java_files.bp b/libcore/openjdk_java_files.bp
+index dee0919..b8057de 100644
+--- a/libcore/openjdk_java_files.bp
++++ b/libcore/openjdk_java_files.bp
+@@ -144,8 +144,6 @@ filegroup {
+         "ojluni/src/main/java/java/lang/ExceptionInInitializerError.java",
+         "ojluni/src/main/java/java/lang/Exception.java",
+         "ojluni/src/main/java/java/lang/Float.java",
+-        "ojluni/src/main/java/java/lang/foreign/Arena.java",
+-        "ojluni/src/main/java/java/lang/foreign/MemorySegment.java",
+         "ojluni/src/main/java/java/lang/FunctionalInterface.java",
+         "ojluni/src/main/java/java/lang/IllegalAccessError.java",
+         "ojluni/src/main/java/java/lang/IllegalAccessException.java",
+@@ -261,7 +259,6 @@ filegroup {
+         "ojluni/src/main/java/java/lang/VerifyError.java",
+         "ojluni/src/main/java/java/lang/VirtualMachineError.java",
+         "ojluni/src/main/java/java/lang/Void.java",
+-        "ojluni/src/main/java/java/lang/WrongThreadException.java",
+         "ojluni/src/main/java/java/lang/invoke/LambdaConversionException.java",
+         "ojluni/src/main/java/java/lang/invoke/CallSite.java",
+         "ojluni/src/main/java/java/lang/invoke/ConstantCallSite.java",
+@@ -486,7 +483,6 @@ filegroup {
+         "ojluni/src/main/java/java/nio/file/DirectoryNotEmptyException.java",
+         "ojluni/src/main/java/java/nio/file/DirectoryStream.java",
+         "ojluni/src/main/java/java/nio/file/FileAlreadyExistsException.java",
+-        "ojluni/src/main/java/java/nio/file/FileChannelLinesSpliterator.java",
+         "ojluni/src/main/java/java/nio/file/FileStore.java",
+         "ojluni/src/main/java/java/nio/file/FileSystem.java",
+         "ojluni/src/main/java/java/nio/file/FileSystemAlreadyExistsException.java",
+@@ -1132,8 +1128,6 @@ filegroup {
+         "ojluni/src/main/java/java/util/stream/DoubleStream.java",
+         "ojluni/src/main/java/java/util/stream/FindOps.java",
+         "ojluni/src/main/java/java/util/stream/ForEachOps.java",
+-        "ojluni/src/main/java/java/util/stream/Gatherer.java",
+-        "ojluni/src/main/java/java/util/stream/Gatherers.java",
+         "ojluni/src/main/java/java/util/stream/IntPipeline.java",
+         "ojluni/src/main/java/java/util/stream/IntStream.java",
+         "ojluni/src/main/java/java/util/stream/LongPipeline.java",
+@@ -1467,28 +1461,10 @@ filegroup {
+         "ojluni/src/lambda/java/java/lang/invoke/CallSite.java",
+         "ojluni/src/lambda/java/java/lang/invoke/MethodHandles.java",
+         "ojluni/src/lambda/java/java/lang/invoke/LambdaConversionException.java",
+-        "ojluni/src/lambda/java/java/lang/invoke/LambdaMetafactory.java",
+-        "ojluni/src/lambda/java/java/lang/invoke/SerializedLambda.java",
+         "ojluni/src/lambda/java/java/lang/invoke/MethodHandle.java",
+         "ojluni/src/lambda/java/java/lang/invoke/MethodType.java",
+         "ojluni/src/lambda/java/java/lang/invoke/StringConcatException.java",
+         "ojluni/src/lambda/java/java/lang/runtime/SwitchBootstraps.java",
+-        // Hide the java.lang.constant APIs until master switches away from Android UDC. b/270028670
+-        "ojluni/src/lambda/java/java/lang/constant/AsTypeMethodHandleDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/ClassDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/Constable.java",
+-        "ojluni/src/lambda/java/java/lang/constant/ConstantDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/ConstantDescs.java",
+-        "ojluni/src/lambda/java/java/lang/constant/DirectMethodHandleDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/DirectMethodHandleDescImpl.java",
+-        "ojluni/src/lambda/java/java/lang/constant/DynamicCallSiteDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/DynamicConstantDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/MethodHandleDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/MethodTypeDesc.java",
+-        "ojluni/src/lambda/java/java/lang/constant/MethodTypeDescImpl.java",
+-        "ojluni/src/lambda/java/java/lang/constant/PrimitiveClassDescImpl.java",
+-        "ojluni/src/lambda/java/java/lang/constant/ReferenceClassDescImpl.java",
+-        "ojluni/src/lambda/java/java/lang/invoke/ConstantBootstraps.java",
+     ],
+ }
+ 
+@@ -1535,8 +1511,6 @@ filegroup {
+         "ojluni/src/main/java/java/lang/JavaLangAccess.java",
+         "ojluni/src/main/java/java/lang/StringLatin1.java",
+         "ojluni/src/main/java/java/lang/StringUTF16.java",
+-        "ojluni/src/main/java/java/lang/ThreadBuilders.java",
+-        "ojluni/src/main/java/java/lang/VirtualThread.java",
+         // Hide the java.lang.constant APIs until master switches away from Android UDC. b/270028670
+         "ojluni/src/main/java/java/lang/invoke/ConstantBootstraps.java",
+         "ojluni/src/main/java/java/lang/constant/AsTypeMethodHandleDesc.java",
+@@ -1555,23 +1529,16 @@ filegroup {
+         "ojluni/src/main/java/java/lang/constant/PrimitiveClassDescImpl.java",
+         "ojluni/src/main/java/java/lang/constant/ReferenceClassDescImpl.java",
+         "ojluni/src/main/java/java/lang/constant/package-info.java",
+-        "ojluni/src/main/java/java/lang/invoke/LambdaMetafactory.java",
+-        "ojluni/src/main/java/java/lang/invoke/SerializedLambda.java",
+         "ojluni/src/main/java/java/time/zone/IcuZoneRulesProvider.java",
+         "ojluni/src/main/java/java/time/zone/ZoneRulesProvider.java",
+         "ojluni/src/main/java/java/util/ImmutableCollections.java",
+         "ojluni/src/main/java/java/util/LocaleISOData.java",
+         "ojluni/src/main/java/java/util/KeyValueHolder.java",
+         "ojluni/src/main/java/java/util/JapaneseImperialCalendar.java",
+-        "ojluni/src/main/java/java/util/concurrent/ThreadPerTaskExecutor.java",
+         "ojluni/src/main/java/java/util/ReverseOrderDequeView.java",
+         "ojluni/src/main/java/java/util/ReverseOrderListView.java",
+         "ojluni/src/main/java/java/util/ReverseOrderSortedMapView.java",
+         "ojluni/src/main/java/java/util/ReverseOrderSortedSetView.java",
+-        "ojluni/src/main/java/java/util/concurrent/StructureViolationException.java",
+-        "ojluni/src/main/java/java/util/stream/GathererImpl.java",
+-        "ojluni/src/main/java/java/util/stream/GathererOp.java",
+-        "ojluni/src/main/java/java/util/stream/WhileOps.java",
+         "ojluni/src/main/java/jdk/net/ExtendedSocketOptions.java",
+         "ojluni/src/main/java/jdk/net/NetworkPermission.java",
+         "ojluni/src/main/java/jdk/net/SocketFlow.java",
+@@ -1581,24 +1548,17 @@ filegroup {
+         "ojluni/src/main/java/jdk/internal/access/JavaIOFileDescriptorAccess.java",
+         "ojluni/src/main/java/jdk/internal/access/JavaObjectInputStreamAccess.java",
+         "ojluni/src/main/java/jdk/internal/access/JavaUtilCollectionAccess.java",
+-        "ojluni/src/main/java/jdk/internal/access/JavaNioAccess.java",
+         "ojluni/src/main/java/jdk/internal/access/SharedSecrets.java",
+         "ojluni/src/main/java/jdk/internal/event/Event.java",
+-        "ojluni/src/main/java/jdk/internal/event/ThreadSleepEvent.java",
+         "ojluni/src/main/java/jdk/internal/event/VirtualThreadEndEvent.java",
+         "ojluni/src/main/java/jdk/internal/event/VirtualThreadPinnedEvent.java",
+         "ojluni/src/main/java/jdk/internal/event/VirtualThreadStartEvent.java",
+         "ojluni/src/main/java/jdk/internal/event/VirtualThreadSubmitFailedEvent.java",
+-        "ojluni/src/main/java/jdk/internal/invoke/MhUtil.java",
+-        "ojluni/src/main/java/jdk/internal/misc/CarrierThread.java",
+-        "ojluni/src/main/java/jdk/internal/misc/CarrierThreadLocal.java",
+         "ojluni/src/main/java/jdk/internal/misc/InnocuousThread.java",
+         "ojluni/src/main/java/jdk/internal/misc/TerminatingThreadLocal.java",
+-        "ojluni/src/main/java/jdk/internal/misc/ThreadTracker.java",
+         "ojluni/src/main/java/jdk/internal/misc/Unsafe.java",
+         "ojluni/src/main/java/jdk/internal/misc/UnsafeConstants.java",
+         "ojluni/src/main/java/jdk/internal/misc/VM.java",
+-        "ojluni/src/main/java/jdk/internal/misc/ScopedMemoryAccess.java",
+         "ojluni/src/main/java/jdk/internal/misc/VirtualThreads.java",
+         "ojluni/src/main/java/jdk/internal/ref/Cleaner.java",
+         "ojluni/src/main/java/jdk/internal/ref/CleanerFactory.java",
+@@ -1606,24 +1566,16 @@ filegroup {
+         "ojluni/src/main/java/jdk/internal/ref/PhantomCleanable.java",
+         "ojluni/src/main/java/jdk/internal/reflect/CallerSensitive.java",
+         "ojluni/src/main/java/jdk/internal/reflect/Reflection.java",
+-        "ojluni/src/main/java/jdk/internal/vm/annotation/ChangesCurrentThread.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/Contended.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/DontInline.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/ForceInline.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/Hidden.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/IntrinsicCandidate.java",
+-        "ojluni/src/main/java/jdk/internal/vm/annotation/JvmtiMountTransition.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/ReservedStackAccess.java",
+         "ojluni/src/main/java/jdk/internal/vm/annotation/Stable.java",
+         "ojluni/src/main/java/jdk/internal/vm/Continuation.java",
+         "ojluni/src/main/java/jdk/internal/vm/ContinuationScope.java",
+-        "ojluni/src/main/java/jdk/internal/vm/ContinuationSupport.java",
+-        "ojluni/src/main/java/jdk/internal/vm/SharedThreadContainer.java",
+-        "ojluni/src/main/java/jdk/internal/vm/StackableScope.java",
+         "ojluni/src/main/java/jdk/internal/vm/StackChunk.java",
+-        "ojluni/src/main/java/jdk/internal/vm/ThreadContainer.java",
+-        "ojluni/src/main/java/jdk/internal/vm/ThreadContainers.java",
+-        "ojluni/src/main/java/jdk/internal/vm/ThreadDumper.java",
+         "ojluni/src/main/java/jdk/internal/util/ArraysSupport.java",
+         "ojluni/src/main/java/jdk/internal/util/NullableKeyValueHolder.java",
+         "ojluni/src/main/java/jdk/internal/util/Preconditions.java",
+@@ -1635,13 +1587,6 @@ filegroup {
+         "ojluni/src/main/java/jdk/internal/util/StrongReferenceKey.java",
+         "ojluni/src/main/java/jdk/internal/util/WeakReferenceKey.java",
+         "ojluni/src/main/java/jdk/internal/util/jar/JarIndex.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/Utils.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/GlobalSession.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/MemorySessionImpl.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/AbstractMemorySegmentImpl.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/ArenaImpl.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/NativeMemorySegmentImpl.java",
+-        "ojluni/src/main/java/jdk/internal/foreign/SegmentFactories.java",
+         "ojluni/src/main/java/jdk/random/L128X1024MixRandom.java",
+         "ojluni/src/main/java/jdk/random/L128X128MixRandom.java",
+         "ojluni/src/main/java/jdk/random/L128X256MixRandom.java",
+@@ -1791,6 +1736,7 @@ filegroup {
+         "ojluni/src/main/java/sun/nio/fs/AbstractBasicFileAttributeView.java",
+         "ojluni/src/main/java/sun/nio/fs/AbstractFileSystemProvider.java",
+         "ojluni/src/main/java/sun/nio/fs/AbstractFileTypeDetector.java",
++        "ojluni/src/main/java/sun/nio/fs/AbstractPath.java",
+         "ojluni/src/main/java/sun/nio/fs/AbstractPoller.java",
+         "ojluni/src/main/java/sun/nio/fs/AbstractUserDefinedFileAttributeView.java",
+         "ojluni/src/main/java/sun/nio/fs/AbstractWatchKey.java",
+@@ -1800,7 +1746,6 @@ filegroup {
+         "ojluni/src/main/java/sun/nio/fs/DefaultFileSystemProvider.java",
+         "ojluni/src/main/java/sun/nio/fs/DefaultFileTypeDetector.java",
+         "ojluni/src/main/java/sun/nio/fs/DynamicFileAttributeView.java",
+-        "ojluni/src/main/java/sun/nio/fs/ExtendedOptions.java",
+         "ojluni/src/main/java/sun/nio/fs/FileOwnerAttributeViewImpl.java",
+         "ojluni/src/main/java/sun/nio/fs/Globs.java",
+         "ojluni/src/main/java/sun/nio/fs/LinuxDosFileAttributeView.java",
+@@ -2035,9 +1980,7 @@ filegroup {
+         ":openjdk_javadoc_files",
+         ":openjdk_mmodule_extra_files",
+         ":openjdk_internal_files",
+-        // openjdk_lambda_stub_files is not here as LambdaMetafactory and SerializedLambda are in
+-        // openjdk_internal_files. StringConcatFactory was added into openjdk_lambda_stub_files
+-        // for different reasons and not including it here should be fine.
++        ":openjdk_lambda_stub_files",
+     ],
+ }
+ 
+@@ -2057,18 +2000,6 @@ droidstubs {
+     sdk_version: "none",
+     system_modules: "none",
+     args: "--exclude-documentation-from-stubs",
+-
+-    // Use the compatibility check properties to supply the previously released API to which
+-    // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-    check_api: {
+-        last_released: {
+-            enabled: false,
+-            // Use special target to indicate that the previously released API is actually
+-            // missing.
+-            api_file: ":default-unsafe-ignore-missing-latest-api",
+-            removed_api_file: ":default-unsafe-ignore-missing-latest-api",
+-        },
+-    },
+ }
+ 
+ // Generates stub files for the classes exposed in the intra-core or
+@@ -2087,16 +2018,4 @@ droidstubs {
+     args: "--exclude-documentation-from-stubs " +
+         "--hide-annotation libcore.api.Hide ",
+     merge_inclusion_annotations_dirs: ["ojluni-annotated-mmodule-stubs"],
+-
+-    // Use the compatibility check properties to supply the previously released API to which
+-    // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-    check_api: {
+-        last_released: {
+-            enabled: false,
+-            // Use special target to indicate that the previously released API is actually
+-            // missing.
+-            api_file: ":default-unsafe-ignore-missing-latest-api",
+-            removed_api_file: ":default-unsafe-ignore-missing-latest-api",
+-        },
+-    },
+ }
+diff --git a/libcore/toolchainapi/Android.bp b/libcore/toolchainapi/Android.bp
+index cd84ccd..faf11ce 100644
+--- a/libcore/toolchainapi/Android.bp
++++ b/libcore/toolchainapi/Android.bp
+@@ -46,14 +46,6 @@ droidstubs {
+             api_file: "api/current.txt",
+             removed_api_file: "api/removed.txt",
+         },
+-
+-        // Use the compatibility check properties to supply the previously released API to which
+-        // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-        last_released: {
+-            enabled: false,
+-            api_file: ":android.api.combined.system-server.latest",
+-            removed_api_file: ":android-removed.api.combined.system-server.latest",
+-        },
+     },
+     libs: [
+         "framework-api-annotations-lib",
+diff --git a/packages/modules/AppSearch/service/Android.bp b/packages/modules/AppSearch/service/Android.bp
+index 3cce883..9f72bed 100644
+--- a/packages/modules/AppSearch/service/Android.bp
++++ b/packages/modules/AppSearch/service/Android.bp
+@@ -28,20 +28,6 @@ genrule {
+     out: ["com/android/server/appsearch/stats/AppSearchStatsLog.java"],
+ }
+ 
+-java_library_static {
+-    name: "appsearch-metrics-protos-lite",
+-    host_supported: true,
+-    proto: {
+-        type: "lite",
+-    },
+-    srcs: [
+-        "java/com/android/server/appsearch/metrics/appsearch.proto",
+-    ],
+-    min_sdk_version: "Tiramisu",
+-    apex_available: ["com.android.appsearch"],
+-    sdk_version: "current",
+-}
+-
+ java_library {
+     name: "statslog-appsearch-lib",
+     srcs: [":statslog-appsearch-java-gen"],
+@@ -66,18 +52,14 @@ java_defaults {
+     static_libs: [
+         "com.android.appsearch.isolated_storage_service.aidl-java",
+         "com.android.isolated_storage_service.aidl-java",
+-
+-        // Entries below this line are outside of the appsearch package tree and must be kept in
+-        // sync with jarjar.txt
+         "icing-java-proto-lite",
+         "libicing-java",
+         "statslog-appsearch-lib",
+ 
+-        "appsearch-metrics-protos-lite",
++        // Entries below this line are outside of the appsearch package tree and must be kept in
++        // sync with jarjar.txt
+         "appsearch_flags_java_lib",
+         "modules-utils-preconditions",
+-
+-        "android.permission.flags-aconfig-java-export",
+     ],
+     libs: [
+         "framework-appsearch.impl",
+@@ -88,10 +70,6 @@ java_defaults {
+         "jspecify",
+     ],
+     optimize: {
+-        enabled: true,
+-        optimize: true,
+-        shrink: true,
+-        shrink_resources: true,
+         proguard_flags_files: ["proguard.flags"],
+     },
+     defaults: [
+@@ -112,20 +90,6 @@ java_defaults {
+     apex_available: ["com.android.appsearch"],
+ }
+ 
+-cc_library {
+-    name: "libappsearchservice",
+-    header_libs: ["jni_headers"],
+-    static_libs: ["libcutils"],
+-    shared_libs: ["liblog"],
+-    cflags: [
+-        "-fvisibility=hidden",
+-    ],
+-    srcs: ["com_android_server_appsearch_isolated_storage_service_VmStateSignaler.cpp"],
+-    stl: "none",
+-    min_sdk_version: "33",
+-    apex_available: ["com.android.appsearch"],
+-}
+-
+ // A special library created strictly for use by the tests as they need the implementation library
+ // but that is not available when building from prebuilts. Using a library with a different name to
+ // what is used by the prebuilts ensures that this will never depend on the prebuilt.
+@@ -140,12 +104,4 @@ java_library {
+     name: "service-appsearch",
+     defaults: ["service-appsearch-defaults"],
+     installable: true,
+-    dex_preopt: {
+-        // The profile is updated monthly or before mainline releases if requested, with the
+-        // aggregated profiles collected from Droidfooders. go/boot-image-profiles.
+-        profile: select(release_flag("RELEASE_ART_COMPILE_APP_SEARCH_SERVICE_SPEED_PROFILE"), {
+-            true: "art-profile",
+-            false: "",
+-        }),
+-    },
+ }
+diff --git a/packages/modules/Permission/PermissionController/Android.bp b/packages/modules/Permission/PermissionController/Android.bp
+index 4f5a7a0..c1a5461 100644
+--- a/packages/modules/Permission/PermissionController/Android.bp
++++ b/packages/modules/Permission/PermissionController/Android.bp
+@@ -92,7 +92,6 @@ android_library {
+     kotlin_lang_version: "1.9",
+     kotlincflags: [
+         "-Werror",
+-        "-Xsuppress-version-warnings",
+         "-opt-in=kotlinx.coroutines.DelicateCoroutinesApi",
+         "-Xjvm-default=all",
+     ],
+@@ -101,6 +100,7 @@ android_library {
+         "android.car-stubs",
+         "safety-center-annotations",
+     ],
++
+     static_libs: [
+         "permissioncontroller-protos",
+         "iconloader_sc_mainline_prod",
+@@ -137,14 +137,10 @@ android_library {
+         "SettingsLibCollapsingToolbarBaseActivity",
+         "SettingsLibActivityEmbedding",
+         "SettingsLibSettingsTheme",
+-        "SettingsLibCategory",
+-        "SettingsLibIntroPreference",
+         "SettingsLibFooterPreference",
+         "SettingsLibSelectorWithWidgetPreference",
+-        "SettingsLibTopIntroPreference",
+         "SettingsLibTwoTargetPreference",
+         "SettingsLibIllustrationPreference",
+-        "SettingsLibZeroStatePreference",
+         "androidx.annotation_annotation",
+         "permissioncontroller-statsd",
+         "car-ui-lib",
+@@ -157,9 +153,7 @@ android_library {
+         "lottie",
+         "safety-label",
+         "role-controller",
+-        "android.location.flags-aconfig-java-export",
+         "android.permission.flags-aconfig-java-export",
+-        "com.android.permissioncontroller.flags-aconfig-java",
+         "android.xr.flags-aconfig-java-export",
+         "com.android.permission.flags-aconfig-java-export",
+         "androidx.compose.foundation_foundation",
+@@ -170,13 +164,8 @@ android_library {
+         "android.content.pm.flags-aconfig-java-export",
+         "android.os.flags-aconfig-java-export",
+         "wear-permission-components",
+-        "androidx.appsearch_appsearch",
+-        "androidx.appsearch_appsearch-builtin-types",
+-        "appfunctions-schema",
+     ],
+ 
+-    optional_uses_libs: ["com.android.extensions.appfunctions"],
+-
+     lint: {
+         error_checks: ["Recycle"],
+         baseline_filename: "lint-baseline.xml",
+@@ -197,19 +186,13 @@ android_app {
+     // boundaries, which may be unsafe because PermissionController is also shipped as a standalone
+     // artifact. See also b/209458854.
+     sdk_version: "system_current",
+-    min_sdk_version: select(release_flag("RELEASE_DEPRECATE_MAINLINE_R_SUPPORT"), {
+-        true: "31",
+-        default: "30",
+-    }),
++    min_sdk_version: "30",
+     updatable: true,
+     privileged: true,
+     certificate: "platform",
+     use_resource_processor: true,
+     rename_resources_package: false,
+     privapp_allowlist: ":privapp_allowlist_com.android.permissioncontroller.xml",
+-    flags_packages: [
+-        "com.android.permission.flags-aconfig",
+-    ],
+ 
+     static_libs: ["PermissionController-lib"],
+ 
+@@ -226,8 +209,4 @@ android_app {
+         "//apex_available:platform",
+         "com.android.permission",
+     ],
+-    licenses: [
+-        "packages_modules_Permission_PermissionController_license",
+-        "opensourcerequest",
+-    ],
+ }
+diff --git a/packages/modules/Profiling/apex/Android.bp b/packages/modules/Profiling/apex/Android.bp
+index bfe0138..1c56a80 100644
+--- a/packages/modules/Profiling/apex/Android.bp
++++ b/packages/modules/Profiling/apex/Android.bp
+@@ -45,10 +45,6 @@ apex {
+ 
+     bootclasspath_fragments: ["com.android.profiling-bootclasspath-fragment"],
+     systemserverclasspath_fragments: ["com.android.profiling-systemserverclasspath-fragment"],
+-    licenses: [
+-        "Android-Apache-2.0",
+-        "opensourcerequest",
+-    ],
+ }
+ 
+ systemserverclasspath_fragment {
+@@ -60,10 +56,6 @@ systemserverclasspath_fragment {
+ 
+     name: "com.android.profiling-systemserverclasspath-fragment",
+     standalone_contents: ["service-profiling"],
+-    contents: select(release_flag("RELEASE_ANOMALY_DETECTOR"), {
+-        true: ["service-anomaly-detector"],
+-        false: [],
+-    }),
+     apex_available: ["com.android.profiling"],
+ }
+ 
+@@ -75,10 +67,7 @@ bootclasspath_fragment {
+     }),
+ 
+     name: "com.android.profiling-bootclasspath-fragment",
+-    contents: ["framework-profiling"] + select(release_flag("RELEASE_ANOMALY_DETECTOR"), {
+-        true: ["framework-anomaly-detector"],
+-        false: [],
+-    }),
++    contents: ["framework-profiling"],
+     apex_available: ["com.android.profiling"],
+ 
+     // The bootclasspath_fragments that provide APIs on which this depends.
+diff --git a/packages/modules/Wifi/aidl/mainline_supplicant/Android.bp b/packages/modules/Wifi/aidl/mainline_supplicant/Android.bp
+index 01f5fec..0060044 100644
+--- a/packages/modules/Wifi/aidl/mainline_supplicant/Android.bp
++++ b/packages/modules/Wifi/aidl/mainline_supplicant/Android.bp
+@@ -15,12 +15,12 @@
+ aidl_interface {
+     name: "android.system.wifi.mainline_supplicant",
+     unstable: true,
+-    imports: ["android.hardware.wifi.supplicant-V5"],
+-    srcs: ["android/system/wifi/mainline_supplicant/*.aidl"],
++    srcs: [
++        "android/system/wifi/mainline_supplicant/*.aidl",
++    ],
+     backend: {
+         java: {
+             enabled: true,
+-            sdk_version: "module_current",
+             apex_available: [
+                 "//apex_available:platform",
+                 "com.android.wifi",
+@@ -34,7 +34,6 @@ aidl_interface {
+         },
+         ndk: {
+             enabled: true,
+-            gen_trace: true,
+             apex_available: [
+                 "//apex_available:platform",
+                 "com.android.wifi",
+@@ -44,8 +43,5 @@ aidl_interface {
+         cpp: {
+             enabled: false,
+         },
+-        rust: {
+-            enabled: false,
+-        },
+     },
+ }
+diff --git a/packages/modules/Wifi/service/Android.bp b/packages/modules/Wifi/service/Android.bp
+index c6cd6de..520ef7b 100644
+--- a/packages/modules/Wifi/service/Android.bp
++++ b/packages/modules/Wifi/service/Android.bp
+@@ -80,7 +80,7 @@ java_library {
+         // Types-only package shared across the HALs
+         "android.hardware.wifi.common-V2-java",
+         // AIDL vendor hal implementation
+-        "android.hardware.wifi-V4-java",
++        "android.hardware.wifi-V3-java",
+         // HIDL vendor hal implementation
+         "android.hardware.wifi-V1.0-java",
+         "android.hardware.wifi-V1.1-java",
+@@ -97,7 +97,7 @@ java_library {
+         "android.hardware.wifi.hostapd-V1.2-java",
+         "android.hardware.wifi.hostapd-V1.3-java",
+         // AIDL supplicant implementation
+-        "android.hardware.wifi.supplicant-V5-java",
++        "android.hardware.wifi.supplicant-V4-java",
+         // HIDL supplicant implementation
+         "android.hardware.wifi.supplicant-V1.0-java",
+         "android.hardware.wifi.supplicant-V1.1-java",
+@@ -128,7 +128,6 @@ java_library {
+         "android.security.flags-aconfig-java-export",
+         "telephony_flags_core_java_exported_lib",
+         "net-utils-service-wifi",
+-        "android.multiuser.flags-aconfig-java-export",
+     ],
+     apex_available: ["com.android.wifi"],
+ }
+diff --git a/packages/modules/common/sdk/Android.bp b/packages/modules/common/sdk/Android.bp
+index 5743b5e..c364beb 100644
+--- a/packages/modules/common/sdk/Android.bp
++++ b/packages/modules/common/sdk/Android.bp
+@@ -63,10 +63,6 @@ java_defaults {
+         // bundle an additional set of Proguard rules that should always
+         // be used downstream for selectively optimized targets.
+         proguard_flags_files: [":framework-sdk-proguard-rules"],
+-
+-        // Disallow access modification during optimization that would promote
+-        // members into the public or protected API surface.
+-        protect_api_surface: true,
+     },
+ 
+     // Configure framework module specific metalava options.
+@@ -142,7 +138,18 @@ java_defaults {
+         sdk_version: "module_current",
+     },
+ 
+-    defaults_visibility: ["//visibility:public"],
++    defaults_visibility: [
++        ":__subpackages__",
++        // TODO(b/237461653): Move this to packages/modules/Nfc
++        "//frameworks/base/nfc",
++        "//frameworks/base/apex:__subpackages__",
++        "//frameworks/base/libs/hwui",
++        "//frameworks/base/packages/Vcn:__subpackages__",
++        "//frameworks/base/wifi",
++        "//packages/modules:__subpackages__",
++        "//packages/providers/MediaProvider:__subpackages__",
++        "//system/apex/apexd:__subpackages__",
++    ],
+ }
+ 
+ // Defaults for mainline module system server provided java_sdk_library instances.
+@@ -156,7 +163,14 @@ java_defaults {
+         sdk_version: "system_server_current",
+     },
+ 
+-    defaults_visibility: ["//visibility:public"],
++    defaults_visibility: [
++        ":__subpackages__",
++        "//art/libartservice:__subpackages__",
++        "//frameworks/base/apex:__subpackages__",
++        "//frameworks/base/packages/Vcn:__subpackages__",
++        "//packages/modules:__subpackages__",
++        "//system/apex/apexd:__subpackages__",
++    ],
+ }
+ 
+ filegroup_defaults {
+@@ -171,11 +185,7 @@ filegroup_defaults {
+ // These apex_defaults serve as a common place to add properties which should
+ // affect all mainline modules.
+ 
+-APEX_LOWEST_MIN_SDK_VERSION = select(release_flag("RELEASE_DEPRECATE_MAINLINE_R_SUPPORT"), {
+-    true: "31",
+-    default: "30",
+-})
+-
++APEX_LOWEST_MIN_SDK_VERSION = "30"
+ DCLA_MIN_SDK_VERSION = "31"
+ 
+ apex_defaults {
+@@ -222,7 +232,7 @@ library_linking_strategy_apex_defaults {
+ apex_defaults {
+     name: "r-launched-apex-module",
+     defaults: ["any-launched-apex-modules"],
+-    min_sdk_version: APEX_LOWEST_MIN_SDK_VERSION,
++    min_sdk_version: "30",
+     defaults_visibility: ["//visibility:public"],
+ }
+ 
+diff --git a/prebuilts/clang/host/linux-x86/Android.bp b/prebuilts/clang/host/linux-x86/Android.bp
+index 7e69ed1a..67c5339d 100644
+--- a/prebuilts/clang/host/linux-x86/Android.bp
++++ b/prebuilts/clang/host/linux-x86/Android.bp
+@@ -523,7 +523,7 @@ llvm_tools_filegroup {
+     name: "llvm-tools",
+     visibility: [
+         "//development/scripts:__subpackages__",
+-        "//external/deqp/android/cts:__subpackages__",
++        "//packages/modules/Bluetooth/system:__subpackages__",
+     ],
+     // The tools and libs in the filegroup are in
+     // ./soong/clangprebuilts.go:llvmToolsFiles
+@@ -533,10 +533,6 @@ llvm_prebuilt_build_tool {
+     name: "llvm-dwarfdump",
+ }
+ 
+-llvm_prebuilt_build_tool {
+-    name: "llvm-objcopy",
+-}
+-
+ llvm_prebuilt_build_tool {
+     name: "llvm-objdump",
+ }
+@@ -575,9 +571,6 @@ filegroup {
+ 
+ dirgroup {
+     name: "trusty_dirgroup_prebuilts_clang_host_linux-x86",
+-    dirs: [
+-        "clang-r547379",
+-        "clang-r563880",
+-    ],
++    dirs: ["."],
+     visibility: ["//trusty/vendor/google/aosp/scripts"],
+ }
+diff --git a/prebuilts/clang/host/linux-x86/soong/Android.bp b/prebuilts/clang/host/linux-x86/soong/Android.bp
+index fc49830f..7e2b39cd 100644
+--- a/prebuilts/clang/host/linux-x86/soong/Android.bp
++++ b/prebuilts/clang/host/linux-x86/soong/Android.bp
+@@ -23,11 +23,9 @@ bootstrap_go_package {
+     pkgPath: "android/soong/prebuilts/clang/host/linux-x86/clangprebuilts",
+     deps: [
+         "blueprint",
+-        "blueprint-proptools",
+         "soong-android",
+         "soong-cc",
+         "soong-cc-config",
+-        "soong-genrule",
+     ],
+     srcs: [
+         "clangprebuilts.go",
+diff --git a/prebuilts/clang/host/linux-x86/soong/clangprebuilts.go b/prebuilts/clang/host/linux-x86/soong/clangprebuilts.go
+index 761873a8..3406023e 100644
+--- a/prebuilts/clang/host/linux-x86/soong/clangprebuilts.go
++++ b/prebuilts/clang/host/linux-x86/soong/clangprebuilts.go
+@@ -31,9 +31,9 @@ import (
+ var (
+ 	// Files included in the llvm-tools filegroup in ../Android.bp
+ 	llvmToolsFiles = []string{
++		"bin/llvm-cov",
+ 		"bin/llvm-cxxfilt",
+-		"bin/llvm-objcopy",
+-		"bin/llvm-strip",
++		"bin/llvm-profdata",
+ 		"bin/llvm-symbolizer",
+ 		"lib/libc++.so",
+ 		"lib/x86_64-unknown-linux-gnu/libc++.so",
+@@ -74,14 +74,14 @@ func init() {
+ func getClangPrebuiltDir(ctx android.LoadHookContext) string {
+ 	return path.Join(
+ 		"./",
+-		ctx.Config().GetenvWithDefault("LLVM_PREBUILTS_VERSION", config.ClangVersion(ctx)),
++		ctx.Config().GetenvWithDefault("LLVM_PREBUILTS_VERSION", config.ClangDefaultVersion),
+ 	)
+ }
+ 
+ func getClangResourceDir(ctx android.LoadHookContext) string {
+ 	clangDir := getClangPrebuiltDir(ctx)
+ 	releaseVersion := ctx.Config().GetenvWithDefault("LLVM_RELEASE_VERSION",
+-		config.ClangShortVersion(ctx))
++		config.ClangDefaultShortVersion)
+ 	return path.Join(clangDir, "lib", "clang", releaseVersion, "lib", "linux")
+ }
+ 
+@@ -706,7 +706,7 @@ func clangBuiltinHeaders(ctx android.LoadHookContext) {
+ 	builtinHeadersDir := path.Join(
+ 		getClangPrebuiltDir(ctx), "lib", "clang",
+ 		ctx.Config().GetenvWithDefault("LLVM_RELEASE_VERSION",
+-			config.ClangShortVersion(ctx)), "include")
++			config.ClangDefaultShortVersion), "include")
+ 	s := "$(location) " + path.Join(ctx.ModuleDir(), builtinHeadersDir) + " $(in) >$(out)"
+ 	p.Cmd = &s
+ 
+diff --git a/prebuilts/vndk/v30/arm/Android.bp b/prebuilts/vndk/v30/arm/Android.bp
+index f96aafe..319cded 100644
+--- a/prebuilts/vndk/v30/arm/Android.bp
++++ b/prebuilts/vndk/v30/arm/Android.bp
+@@ -6895,7 +6895,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libaudioroute.so-notice",
+     arch: {
+         arm: {
+             srcs: ["arch-arm-armv7-a-neon/shared/vndk-core/libaudioroute.so"],
+@@ -7005,7 +7004,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcap.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7126,7 +7124,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcrypto.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7166,7 +7163,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcurl.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7228,7 +7224,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libevent.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7249,7 +7244,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexif.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7269,7 +7263,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexpat.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7401,7 +7394,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libhardware_legacy.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7461,7 +7453,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libjpeg.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7482,7 +7473,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_abr.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7502,7 +7492,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_enc.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7522,7 +7511,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-liblz4.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7562,7 +7550,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libmedia_omx.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7647,7 +7634,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libminijail.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7686,7 +7672,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnetutils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7706,7 +7691,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnl.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7727,7 +7711,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpcre2.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7748,7 +7731,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpiex.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7769,7 +7751,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpng.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7790,7 +7771,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpower.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7851,7 +7831,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libspeexresampler.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7871,7 +7850,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libsqlite.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7892,7 +7870,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libssl.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -7999,7 +7976,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_foundation.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8028,7 +8004,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8059,7 +8034,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx_utils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8165,7 +8139,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyalsa.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8186,7 +8159,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyxml2.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8207,7 +8179,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libui.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8301,7 +8272,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libxml2.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8951,7 +8921,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libblas.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8972,7 +8941,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libc++.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -8995,7 +8963,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libcompiler_rt.so-notice",
+     arch: {
+         arm: {
+             srcs: ["arch-arm-armv7-a-neon/shared/vndk-sp/libcompiler_rt.so"],
+@@ -9013,7 +8980,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libcutils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -9081,7 +9047,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhardware.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -9106,7 +9071,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhidlbase.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -9290,7 +9254,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -9316,7 +9279,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutilscallstack.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -9342,7 +9304,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libz.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+diff --git a/prebuilts/vndk/v30/arm64/Android.bp b/prebuilts/vndk/v30/arm64/Android.bp
+index e2f9a7a..744658f 100644
+--- a/prebuilts/vndk/v30/arm64/Android.bp
++++ b/prebuilts/vndk/v30/arm64/Android.bp
+@@ -11263,7 +11263,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libaudioroute.so-notice",
+     arch: {
+         arm: {
+             srcs: ["arch-arm-armv8-a/shared/vndk-core/libaudioroute.so"],
+@@ -11417,7 +11416,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcap.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -11619,7 +11617,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcrypto.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -11672,7 +11669,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcurl.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -11756,7 +11752,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libevent.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -11784,7 +11779,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexif.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -11810,7 +11804,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexpat.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12020,7 +12013,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libhardware_legacy.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12113,7 +12105,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libjpeg.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12141,7 +12132,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_abr.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12167,7 +12157,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_enc.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12193,7 +12182,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-liblz4.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12246,7 +12234,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libmedia_omx.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12389,7 +12376,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libminijail.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12440,7 +12426,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnetutils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12466,7 +12451,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnl.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12494,7 +12478,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpcre2.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12522,7 +12505,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpiex.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12550,7 +12532,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpng.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12578,7 +12559,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpower.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12660,7 +12640,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libspeexresampler.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12686,7 +12665,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libsqlite.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12714,7 +12692,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libssl.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12888,7 +12865,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_foundation.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12932,7 +12908,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -12980,7 +12955,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx_utils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -13152,7 +13126,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyalsa.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -13180,7 +13153,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyxml2.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -13208,7 +13180,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libui.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -13356,7 +13327,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libxml2.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14333,7 +14303,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libblas.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14360,7 +14329,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libc++.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14390,7 +14358,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libcompiler_rt.so-notice",
+     arch: {
+         arm: {
+             srcs: ["arch-arm-armv8-a/shared/vndk-sp/libcompiler_rt.so"],
+@@ -14411,7 +14378,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libcutils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14518,7 +14484,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhardware.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14553,7 +14518,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhidlbase.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14822,7 +14786,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutils.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14859,7 +14822,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutilscallstack.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+@@ -14896,7 +14858,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libz.so-notice",
+     arch: {
+         arm: {
+             export_include_dirs: [
+diff --git a/prebuilts/vndk/v30/x86/Android.bp b/prebuilts/vndk/v30/x86/Android.bp
+index 944139a..edf9e79 100644
+--- a/prebuilts/vndk/v30/x86/Android.bp
++++ b/prebuilts/vndk/v30/x86/Android.bp
+@@ -6895,7 +6895,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libaudioroute.so-notice",
+     arch: {
+         x86: {
+             srcs: ["arch-x86/shared/vndk-core/libaudioroute.so"],
+@@ -7005,7 +7004,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcap.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7126,7 +7124,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcrypto.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7166,7 +7163,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcurl.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7228,7 +7224,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libevent.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7249,7 +7244,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexif.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7269,7 +7263,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexpat.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7401,7 +7394,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libhardware_legacy.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7461,7 +7453,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libjpeg.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7482,7 +7473,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_abr.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7502,7 +7492,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_enc.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7522,7 +7511,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-liblz4.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7562,7 +7550,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libmedia_omx.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7647,7 +7634,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libminijail.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7686,7 +7672,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnetutils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7706,7 +7691,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnl.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7727,7 +7711,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpcre2.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7748,7 +7731,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpiex.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7769,7 +7751,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpng.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7790,7 +7771,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpower.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7851,7 +7831,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libspeexresampler.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7871,7 +7850,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libsqlite.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7892,7 +7870,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libssl.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -7999,7 +7976,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_foundation.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8028,7 +8004,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8059,7 +8034,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx_utils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8165,7 +8139,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyalsa.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8186,7 +8159,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyxml2.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8207,7 +8179,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libui.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8301,7 +8272,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libxml2.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8951,7 +8921,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libblas.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8972,7 +8941,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libc++.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -8995,7 +8963,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libcompiler_rt.so-notice",
+     arch: {
+         x86: {
+             srcs: ["arch-x86/shared/vndk-sp/libcompiler_rt.so"],
+@@ -9013,7 +8980,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libcutils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -9081,7 +9047,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhardware.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -9106,7 +9071,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhidlbase.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -9290,7 +9254,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -9316,7 +9279,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutilscallstack.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -9342,7 +9304,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libz.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+diff --git a/prebuilts/vndk/v30/x86_64/Android.bp b/prebuilts/vndk/v30/x86_64/Android.bp
+index a251627..76cfb00 100644
+--- a/prebuilts/vndk/v30/x86_64/Android.bp
++++ b/prebuilts/vndk/v30/x86_64/Android.bp
+@@ -11263,7 +11263,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libaudioroute.so-notice",
+     arch: {
+         x86: {
+             srcs: ["arch-x86-x86_64/shared/vndk-core/libaudioroute.so"],
+@@ -11417,7 +11416,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcap.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -11619,7 +11617,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcrypto.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -11672,7 +11669,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libcurl.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -11756,7 +11752,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libevent.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -11784,7 +11779,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexif.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -11810,7 +11804,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libexpat.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12020,7 +12013,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libhardware_legacy.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12113,7 +12105,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libjpeg.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12141,7 +12132,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_abr.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12167,7 +12157,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libldacBT_enc.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12193,7 +12182,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-liblz4.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12246,7 +12234,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libmedia_omx.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12389,7 +12376,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libminijail.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12440,7 +12426,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnetutils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12466,7 +12451,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libnl.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12494,7 +12478,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpcre2.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12522,7 +12505,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpiex.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12550,7 +12532,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpng.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12578,7 +12559,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libpower.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12660,7 +12640,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libspeexresampler.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12686,7 +12665,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libsqlite.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12714,7 +12692,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libssl.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12888,7 +12865,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_foundation.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12932,7 +12908,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -12980,7 +12955,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libstagefright_omx_utils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -13152,7 +13126,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyalsa.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -13180,7 +13153,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libtinyxml2.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -13208,7 +13180,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libui.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -13356,7 +13327,6 @@ vndk_prebuilt_shared {
+     vndk: {
+         enabled: true,
+     },
+-    notice: ":vndk-v30-libxml2.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14333,7 +14303,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libblas.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14360,7 +14329,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libc++.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14390,7 +14358,6 @@ vndk_prebuilt_shared {
+         support_system_process: true,
+         private: true,
+     },
+-    notice: ":vndk-v30-libcompiler_rt.so-notice",
+     arch: {
+         x86: {
+             srcs: ["arch-x86-x86_64/shared/vndk-sp/libcompiler_rt.so"],
+@@ -14411,7 +14378,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libcutils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14518,7 +14484,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhardware.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14553,7 +14518,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libhidlbase.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14822,7 +14786,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutils.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14859,7 +14822,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libutilscallstack.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+@@ -14896,7 +14858,6 @@ vndk_prebuilt_shared {
+         enabled: true,
+         support_system_process: true,
+     },
+-    notice: ":vndk-v30-libz.so-notice",
+     arch: {
+         x86: {
+             export_include_dirs: [
+diff --git a/test/app_compat/csuite/tools/csuite-tradefed/Android.bp b/test/app_compat/csuite/tools/csuite-tradefed/Android.bp
+index 7ad920b..a6eed91 100644
+--- a/test/app_compat/csuite/tools/csuite-tradefed/Android.bp
++++ b/test/app_compat/csuite/tools/csuite-tradefed/Android.bp
+@@ -43,9 +43,3 @@ java_test_host {
+         unit_test: true,
+     },
+ }
+-
+-compatibility_test_suite_package {
+-    name: "csuite",
+-    tradefed: "csuite-tradefed",
+-    readme: ":csuite-readme",
+-}
+diff --git a/test/vts/tests/kernel_proc_file_api_test/Android.bp b/test/vts/tests/kernel_proc_file_api_test/Android.bp
+index ebebf80..80f1e12 100644
+--- a/test/vts/tests/kernel_proc_file_api_test/Android.bp
++++ b/test/vts/tests/kernel_proc_file_api_test/Android.bp
+@@ -27,8 +27,7 @@ python_test_host {
+         "proc_utils.py",
+     ],
+     libs: [
+-        "vts_vndk_utils",
+-    ],
++            ],
+     test_suites: [
+         "general-tests",
+         "vts",
+@@ -49,8 +48,7 @@ python_test_host {
+         "py-parse_type",
+         "py-ply",
+         "vndk_utils",
+-        "vts_vndk_utils",
+-    ],
++            ],
+     test_suites: [
+         "general-tests",
+         "vts",
+diff --git a/test/vts/tools/vts-core-tradefed/Android.bp b/test/vts/tools/vts-core-tradefed/Android.bp
+index e5311fe..14f9600 100644
+--- a/test/vts/tools/vts-core-tradefed/Android.bp
++++ b/test/vts/tools/vts-core-tradefed/Android.bp
+@@ -35,18 +35,10 @@ tradefed_binary_host {
+     wrapper: "etc/vts-tradefed",
+     short_name: "VTS",
+     full_name: "Vendor Test Suite",
+-    version: "16.1_r1",
++    version: "16_r1",
+     static_libs: [
+         "vts-core-tradefed-harness",
+         "cts-tradefed-harness",
+     ],
+     required: ["compatibility-host-util"],
+ }
+-
+-compatibility_test_suite_package {
+-    name: "vts",
+-    tradefed: "vts-tradefed",
+-    readme: "README",
+-    build_test_list: true,
+-    build_metadata: true,
+-}
+diff --git a/test/vts-testcase/hal/treble/platform_version/Android.bp b/test/vts-testcase/hal/treble/platform_version/Android.bp
+index ea861fc..4e38177 100644
+--- a/test/vts-testcase/hal/treble/platform_version/Android.bp
++++ b/test/vts-testcase/hal/treble/platform_version/Android.bp
+@@ -27,8 +27,7 @@ python_test_host {
+     ],
+     libs: [
+         "vndk_utils",
+-        "vts_vndk_utils",
+-    ],
++            ],
+     test_suites: [
+         "vts",
+     ],
+diff --git a/toolchain/pgo-profiles/sampling/Android.bp b/toolchain/pgo-profiles/sampling/Android.bp
+index 7930a7e..03f5897 100644
+--- a/toolchain/pgo-profiles/sampling/Android.bp
++++ b/toolchain/pgo-profiles/sampling/Android.bp
+@@ -21,10 +21,7 @@ package {
+ 
+ fdo_profile {
+     name: "keystore2",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/keystore2.afdo",
+-    }),
++    profile: "keystore2.afdo",
+ }
+ 
+ fdo_profile {
+@@ -47,36 +44,24 @@ fdo_profile {
+ 
+ fdo_profile {
+     name: "libbinder",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libbinder.afdo",
+-    }),
++    profile: "libbinder.afdo",
+     native_bridge_supported: true,
+ }
+ 
+ fdo_profile {
+     name: "libbinder_ndk",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libbinder_ndk.afdo",
+-    }),
++    profile: "libbinder_ndk.afdo",
+     native_bridge_supported: true,
+ }
+ 
+ fdo_profile {
+     name: "libgui",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libgui.afdo",
+-    }),
++    profile: "libgui.afdo",
+ }
+ 
+ fdo_profile {
+     name: "libhidlbase",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libhidlbase.afdo",
+-    }),
++    profile: "libhidlbase.afdo",
+     native_bridge_supported: true,
+ }
+ 
+@@ -84,81 +69,39 @@ fdo_profile {
+     name: "libhwui",
+     arch: {
+         arm64: {
+-            profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-                "": "",
+-                any @ version: version + "/libhwui_arm64.afdo",
+-            }),
++            profile: "libhwui_arm64.afdo",
+         },
+     },
+ }
+ 
+-fdo_profile {
+-    name: "libinput",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libinput.afdo",
+-    }),
+-}
+-
+-fdo_profile {
+-    name: "libinputflinger",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libinputflinger.afdo",
+-    }),
+-}
+-
+ fdo_profile {
+     name: "libjpeg",
+     arch: {
+         arm64: {
+-            profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-                "": "",
+-                any @ version: version + "/libjpeg_arm64.afdo",
+-            }),
++            profile: "libjpeg_arm64.afdo",
+         },
+     },
+ }
+ 
+ fdo_profile {
+     name: "liblog",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/liblog.afdo",
+-    }),
++    profile: "liblog.afdo",
+     native_bridge_supported: true,
+ }
+ 
+-fdo_profile {
+-    name: "libminikin",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libminikin.afdo",
+-    }),
+-}
+-
+ fdo_profile {
+     name: "libsensorservice",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libsensorservice.afdo",
+-    }),
++    profile: "libsensorservice.afdo",
+ }
+ 
+ fdo_profile {
+     name: "libui",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libui.afdo",
+-    }),
++    profile: "libui.afdo",
+ }
+ 
+ fdo_profile {
+     name: "libutils",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libutils.afdo",
+-    }),
++    profile: "libutils.afdo",
+     native_bridge_supported: true,
+ }
+ 
+@@ -166,45 +109,30 @@ fdo_profile {
+     name: "linker",
+     arch: {
+         arm64: {
+-            profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-                "": "",
+-                any @ version: version + "/linker_arm64.afdo",
+-            }),
++            profile: "linker_arm64.afdo",
+         },
+     },
+ }
+ 
+ fdo_profile {
+     name: "lmkd",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/lmkd.afdo",
+-    }),
++    profile: "lmkd.afdo",
+ }
+ 
+ fdo_profile {
+     name: "surfaceflinger",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/surfaceflinger.afdo",
+-    }),
++    profile: "surfaceflinger.afdo",
+ }
+ 
+ fdo_profile {
+     name: "libsqlite",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libsqlite.afdo",
+-    }),
++    profile: "libsqlite.afdo",
+     native_bridge_supported: true,
+ }
+ 
+ fdo_profile {
+     name: "libcrypto",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/libcrypto.afdo",
+-    }),
++    profile: "libcrypto.afdo",
+     native_bridge_supported: true,
+ }
+ 
+@@ -213,18 +141,12 @@ fdo_profile {
+     native_bridge_supported: true,
+     arch: {
+         arm64: {
+-            profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-                "": "",
+-                any @ version: version + "/libz_arm64.afdo",
+-            }),
++            profile: "libz_arm64.afdo",
+         },
+     },
+ }
+ 
+ fdo_profile {
+     name: "server_configurable_flags",
+-    profile: select(release_flag("RELEASE_BUILD_AFDO_PROFILE_VERSION"), {
+-        "": "",
+-        any @ version: version + "/server_configurable_flags.afdo",
+-    }),
++    profile: "server_configurable_flags.afdo",
+ }
+diff --git a/tools/tradefederation/core/Android.bp b/tools/tradefederation/core/Android.bp
+index 95244da..f4d8b13 100644
+--- a/tools/tradefederation/core/Android.bp
++++ b/tools/tradefederation/core/Android.bp
+@@ -326,8 +326,6 @@ java_library_host {
+         "grpc-java-netty-shaded",
+         "opencensus-java-api",
+         "opencensus-java-contrib-grpc-metrics",
+-        "libandroid_build_v2beta1_java",
+-        "libandroid_build_v3_java",
+     ],
+     libs: [
+         "loganalysis",
+@@ -374,18 +372,6 @@ droidstubs_host {
+     ],
+     args: tradefed_doc_stubs_args,
+     create_doc_stubs: true,
+-
+-    // Use the compatibility check properties to supply the previously released API to which
+-    // flagged APIs can be reverted but disable the compatibility check as it is not required.
+-    check_api: {
+-        last_released: {
+-            enabled: false,
+-            // Use special target to indicate that the previously released API is actually
+-            // missing.
+-            api_file: ":default-unsafe-ignore-missing-latest-api",
+-            removed_api_file: ":default-unsafe-ignore-missing-latest-api",
+-        },
+-    },
+ }
+ 
+ droiddoc_host {
+@@ -475,7 +461,7 @@ java_genrule_host {
+ // Note that this is incompatible with `make dist`.  If you want to make
+ // the distribution, you must run `tapas` with the individual target names.
+ phony_rule {
+-    name: "tradefed-core-src",
++    name: "tradefed-core",
+     phony_deps: [
+         "tradefed",
+         "tradefed-contrib",
+@@ -487,7 +473,7 @@ phony_rule {
+ }
+ 
+ phony_rule {
+-    name: "tradefed-all-src",
++    name: "tradefed-all",
+     phony_deps: [
+         "casuploader",
+         "compatibility-host-util",

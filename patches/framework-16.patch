@@ -1,0 +1,296 @@
+diff --git a/external/rust/cros-libva/android/Android.bp b/external/rust/cros-libva/android/Android.bp
+index 9afed8e..f01d665 100644
+--- a/external/rust/cros-libva/android/Android.bp
++++ b/external/rust/cros-libva/android/Android.bp
+@@ -6,25 +6,6 @@ package {
+     default_applicable_licenses: ["external_rust_cros-libva_license"],
+ }
+ 
+-soong_config_module_type_import {
+-    from: "system/cros-codecs/Android.bp",
+-    module_types: [
+-        "rust_defaults_cros_codecs_protected_content",
+-    ],
+-}
+-
+-rust_defaults_cros_codecs_protected_content {
+-    name: "cros_libva_protected_content_rust_bindgen_defaults",
+-    soong_config_variables: {
+-        intel_protected_content: {
+-            header_libs: [
+-                "//vendor/intel/widevine/oemcrypto:liboemcrypto_intel_headers",
+-            ],
+-            cflags: ["-DINTEL_PROTECTED_CONTENT_HEADERS"],
+-        },
+-    },
+-}
+-
+ rust_binary_host {
+     name: "cros_libva_bindgen_build",
+     srcs: ["build.rs"],
+@@ -52,7 +33,6 @@ rust_bindgen {
+     source_stem: "bindings",
+     cflags: ["-I external/rust/cros-libva/lib"],
+     visibility: ["//external/rust/cros-libva/lib"],
+-    defaults: ["cros_libva_protected_content_rust_bindgen_defaults"],
+ 
+     vendor: true,
+     enabled: false,
+diff --git a/external/rust/cros-libva/lib/Android.bp b/external/rust/cros-libva/lib/Android.bp
+index e1ae101..923895c 100644
+--- a/external/rust/cros-libva/lib/Android.bp
++++ b/external/rust/cros-libva/lib/Android.bp
+@@ -9,22 +9,6 @@ package {
+     default_applicable_licenses: ["external_rust_cros-libva_license"],
+ }
+ 
+-soong_config_module_type_import {
+-    from: "system/cros-codecs/Android.bp",
+-    module_types: [
+-        "rust_defaults_cros_codecs_protected_content",
+-    ],
+-}
+-
+-rust_defaults_cros_codecs_protected_content {
+-    name: "cros_libva_protected_content_rust_library_defaults",
+-    soong_config_variables: {
+-        intel_protected_content: {
+-            features: ["intel-protected-content-headers"],
+-        },
+-    },
+-}
+-
+ rust_library {
+     name: "libcros_libva",
+     crate_name: "cros_libva",
+@@ -32,7 +16,6 @@ rust_library {
+     cargo_pkg_version: "0.0.8",
+     crate_root: "src/lib.rs",
+     edition: "2021",
+-    defaults: ["cros_libva_protected_content_rust_library_defaults"],
+     rustlibs: [
+         "libbitflags",
+         "liblog_rust",
+--- a/frameworks/base/Android.bp
++++ b/frameworks/base/Android.bp
+@@ -359,7 +359,6 @@
+     ],
+     jarjar_rules: ":framework-jarjar-rules",
+     javac_shard_size: 150,
+-    javac_srcjar_shards: 15,
+     plugins: [
+         "cached-property-annotation-processor",
+         "view-inspector-annotation-processor",
+@@ -536,7 +535,6 @@
+             "FlaggedApi",
+         ],
+     },
+-    header_jar_override: "framework-minus-apex-headers",
+     jarjar_prefix: "com.android.internal.hidden_from_bootclasspath",
+     jarjar_shards: "10",
+ }
+--- a/frameworks/libs/binary_translation/Android.bp
++++ b/frameworks/libs/binary_translation/Android.bp
+@@ -365,18 +365,6 @@
+ }
+ 
+ // This module is used as a workaround to define those deps of berberis_all_deps_defaults which are native_bridge only.
+-ndk_translation_package {
+-    name: "berberis_all_deps_intermediate_package",
+-    compile_multilib: "both",
+-    native_bridge_supported: true,
+-    native_bridge_deps: [
+-        "berberis_hello_world",
+-        "berberis_hello_world_static",
+-        "berberis_ndk_program_tests",
+-        "berberis_perf_tests_static",
+-    ],
+-    generate_build_files: false,
+-}
+ 
+ phony_rule_defaults {
+     name: "berberis_all_deps_defaults",
+@@ -395,54 +383,6 @@
+ }
+ 
+ // This module is used as a workaround to define those deps of berberis_all_deps_defaults which are native_bridge only.
+-ndk_translation_package {
+-    name: "berberis_all_riscv64_to_x86_64_intermediate_package",
+-    compile_multilib: "both",
+-    native_bridge_supported: true,
+-    native_bridge_deps: [
+-        // NATIVE_BRIDGE_PRODUCT_PACKAGES
+-        "libnative_bridge_vdso",
+-        "native_bridge_guest_app_process",
+-        "native_bridge_guest_linker",
+-        "libandroidicu",
+-        "libcompiler_rt",
+-        "libcrypto",
+-        "libcutils",
+-        "libdl",
+-        "libdl_android",
+-        "libicu",
+-        "liblog",
+-        "libm",
+-        "libsqlite",
+-        "libssl",
+-        "libstdc++",
+-        "libsync",
+-        "libutils",
+-        "libz",
+-        // NATIVE_BRIDGE_MODIFIED_GUEST_LIBS
+-        "libnative_bridge_guest_libaaudio",
+-        "libnative_bridge_guest_libamidi",
+-        "libnative_bridge_guest_libandroid",
+-        "libnative_bridge_guest_libandroid_runtime",
+-        "libnative_bridge_guest_libbinder_ndk",
+-        "//frameworks/libs/native_bridge_support/android_api/libc:libnative_bridge_guest_libc",
+-        "libnative_bridge_guest_libcamera2ndk",
+-        "libnative_bridge_guest_libEGL",
+-        "libnative_bridge_guest_libGLESv1_CM",
+-        "libnative_bridge_guest_libGLESv2",
+-        "libnative_bridge_guest_libGLESv3",
+-        "libnative_bridge_guest_libjnigraphics",
+-        "libnative_bridge_guest_libmediandk",
+-        "libnative_bridge_guest_libnativehelper",
+-        "libnative_bridge_guest_libnativewindow",
+-        "libnative_bridge_guest_libneuralnetworks",
+-        "libnative_bridge_guest_libOpenMAXAL",
+-        "libnative_bridge_guest_libOpenSLES",
+-        "libnative_bridge_guest_libvulkan",
+-        "libnative_bridge_guest_libwebviewchromium_plat_support",
+-    ],
+-    generate_build_files: false,
+-}
+ 
+ // Note: Keep in sync with variables from `berberis_config.mk` and
+ // `frameworks/libs/native_bridge_support/native_bridge_support.mk` indicated below.
+--- a/frameworks/base/core/tests/coretests/Android.bp
++++ b/frameworks/base/core/tests/coretests/Android.bp
+@@ -222,7 +222,6 @@
+ android_ravenwood_test {
+     name: "FrameworksCoreTestsRavenwood",
+     defaults: ["FrameworksCoreTests-resources"],
+-    build_resources: true,
+     libs: [
+         "android.test.base.stubs",
+         "android.test.mock.stubs",
+@@ -296,7 +295,6 @@
+         "res/xml/power_profile_test_cpu_legacy.xml",
+         "res/xml/power_profile_test_modem.xml",
+     ],
+-    resource_zips: [":FrameworksCoreTests_apks_as_resources"],
+     sdk_version: "core_platform",
+     auto_gen_config: true,
+     team: "trendy_team_ravenwood",
+--- a/frameworks/base/packages/SystemUI/Android.bp
++++ b/frameworks/base/packages/SystemUI/Android.bp
+@@ -1034,7 +1034,6 @@
+ android_ravenwood_test {
+     name: "SystemUiRavenTests",
+     manifest: "tests/AndroidManifest-base.xml",
+-    build_resources: true,
+     srcs: [
+         ":SystemUI-tests-utils",
+         ":SystemUI-tests-multivalent-monolith",
+@@ -1061,10 +1060,6 @@
+         "android.test.base.impl",
+         "android.test.mock.impl",
+     ],
+-    aaptflags: [
+-        "--extra-packages",
+-        "com.android.systemui",
+-    ],
+     auto_gen_config: true,
+     team: "trendy_team_ravenwood",
+ }
+--- a/frameworks/base/services/Android.bp
++++ b/frameworks/base/services/Android.bp
+@@ -509,7 +509,6 @@
+         // Use the compatibility check properties to supply the previously released API to which
+         // flagged APIs can be reverted but disable the compatibility check as it is not required.
+         last_released: {
+-            enabled: false,
+             api_file: ":android.api.combined.system-server.latest",
+             removed_api_file: ":android-removed.api.combined.system-server.latest",
+         },
+--- a/frameworks/base/packages/SettingsLib/DataStore/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/DataStore/tests/Android.bp
+@@ -21,7 +21,6 @@
+         "mockito-robolectric-prebuilt", // mockito deps order matters!
+         "mockito-kotlin2",
+     ],
+-    associates: ["SettingsLibDataStore"],
+     coverage_libs: ["SettingsLibDataStore"],
+     instrumentation_for: "SettingsLibDataStoreShell",
+     java_resource_dirs: ["config"],
+--- a/frameworks/base/packages/SettingsLib/Graph/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Graph/tests/Android.bp
+@@ -15,7 +15,6 @@
+         "androidx.test.ext.junit",
+         "truth",
+     ],
+-    associates: ["SettingsLibGraph"],
+     coverage_libs: ["SettingsLibGraph"],
+     instrumentation_for: "SettingsLibGraphShell",
+     upstream: true,
+--- a/frameworks/base/packages/SettingsLib/Metadata/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Metadata/tests/Android.bp
+@@ -23,7 +23,6 @@
+         "mockito-kotlin2",
+         "truth",
+     ],
+-    associates: ["SettingsLibMetadata"],
+     coverage_libs: ["SettingsLibMetadata"],
+     instrumentation_for: "SettingsLibMetadataShell",
+     kotlin_plugins: ["kotlin-parcelize-compiler-plugin"],
+--- a/frameworks/base/packages/SettingsLib/Preference/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Preference/tests/Android.bp
+@@ -21,7 +21,6 @@
+         "kotlinx_coroutines_test",
+         "truth",
+     ],
+-    associates: ["SettingsLibPreference"],
+     coverage_libs: ["SettingsLibPreference"],
+     instrumentation_for: "SettingsLibPreferenceShell",
+     upstream: true,
+--- a/frameworks/base/packages/SettingsLib/Spa/search/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Spa/search/tests/Android.bp
+@@ -33,7 +33,6 @@
+         "androidx.test.runner",
+         "mockito-target-minus-junit4",
+     ],
+-    associates: ["Spa-search"],
+     kotlincflags: ["-Xjvm-default=all"],
+     sdk_version: "system_current",
+     min_sdk_version: "31",
+--- a/frameworks/base/packages/SettingsLib/Spa/system/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Spa/system/tests/Android.bp
+@@ -33,7 +33,6 @@
+         "androidx.test.runner",
+         "mockito-target-minus-junit4",
+     ],
+-    associates: ["Spa-system"],
+     kotlincflags: ["-Xjvm-default=all"],
+     sdk_version: "system_current",
+     min_sdk_version: "33",
+--- a/frameworks/base/packages/SettingsLib/Spa/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Spa/tests/Android.bp
+@@ -37,7 +37,6 @@
+         "mockito-target-minus-junit4",
+         "platform-test-annotations",
+     ],
+-    associates: ["SpaLib"],
+     kotlincflags: ["-Xjvm-default=all"],
+     sdk_version: "current",
+     min_sdk_version: "31",
+--- a/frameworks/base/packages/SettingsLib/Utils/tests/Android.bp
++++ b/frameworks/base/packages/SettingsLib/Utils/tests/Android.bp
+@@ -17,7 +17,6 @@
+         "mockito-robolectric-prebuilt", // mockito deps order matters!
+         "mockito-kotlin2",
+     ],
+-    associates: ["SettingsLibUtils"],
+     coverage_libs: ["SettingsLibUtils"],
+     instrumentation_for: "SettingsLibUtilsShell",
+     upstream: true,

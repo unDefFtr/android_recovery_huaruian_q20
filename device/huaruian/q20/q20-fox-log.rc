@@ -1,0 +1,9 @@
+on early-init
+    start q20-fox-log
+
+service q20-fox-log /init --q20-log
+    user root
+    group root log
+    seclabel u:r:recovery:s0
+    disabled
+    oneshot

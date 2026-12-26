@@ -1,0 +1,15 @@
+/inputs/
+*.img
+*.zip
+*.log
+*.pem
+*.key
+*.pk8
+*.p12
+*.jks
+*.keystore
+.env*
+/upstream/
+/out/
+/device/huaruian/q20/prebuilt/
+__pycache__/

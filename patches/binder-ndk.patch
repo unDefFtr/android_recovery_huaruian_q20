@@ -1,0 +1,59 @@
+--- a/frameworks/native/libs/binder/ndk/ibinder_internal.h
++++ b/frameworks/native/libs/binder/ndk/ibinder_internal.h
+@@ -132,7 +132,8 @@
+ 
+     const ::android::String16& getInterfaceDescriptor() const { return mWideInterfaceDescriptor; }
+     const char* getInterfaceDescriptorUtf8() const { return mInterfaceDescriptor.c_str(); }
+-    bool setTransactionCodeMap(const char** transactionCodeMap, size_t transactionCodeMapSize);
++    bool setTransactionCodeMap(const char* const* transactionCodeMap,
++                               size_t transactionCodeMapSize);
+     const char* getFunctionName(transaction_code_t code) const;
+     size_t getTransactionCodeToFunctionLength() const { return mTransactionCodeToFunctionLength; }
+ 
+@@ -155,7 +156,7 @@
+     // one.
+     const ::android::String16 mWideInterfaceDescriptor;
+     // Array which holds names of the functions
+-    const char** mTransactionCodeToFunction = nullptr;
++    const char* const* mTransactionCodeToFunction = nullptr;
+     // length of mmTransactionCodeToFunctionLength array
+     size_t mTransactionCodeToFunctionLength = 0;
+ };
+--- a/frameworks/native/libs/binder/ndk/include_ndk/android/binder_ibinder.h
++++ b/frameworks/native/libs/binder/ndk/include_ndk/android/binder_ibinder.h
+@@ -239,9 +239,9 @@
+  * You can use nullptr if certain transaction codes are not used. Lifetime should be same as clazz.
+  * \param length number of elements in the transactionCodeToFunctionMap
+  */
+-void AIBinder_Class_setTransactionCodeToFunctionNameMap(AIBinder_Class* clazz,
+-                                                        const char** transactionCodeToFunctionMap,
+-                                                        size_t length) __INTRODUCED_IN(36);
++void AIBinder_Class_setTransactionCodeToFunctionNameMap(
++        AIBinder_Class* clazz, const char* const* transactionCodeToFunctionMap, size_t length)
++        __INTRODUCED_IN(36);
+ 
+ /**
+  * Get function name associated with transaction code for given class
+--- a/frameworks/native/libs/binder/ndk/ibinder.cpp
++++ b/frameworks/native/libs/binder/ndk/ibinder.cpp
+@@ -460,7 +460,7 @@
+       mInterfaceDescriptor(interfaceDescriptor),
+       mWideInterfaceDescriptor(interfaceDescriptor) {}
+ 
+-bool AIBinder_Class::setTransactionCodeMap(const char** transactionCodeMap, size_t length) {
++bool AIBinder_Class::setTransactionCodeMap(const char* const* transactionCodeMap, size_t length) {
+     if (mTransactionCodeToFunction != nullptr) {
+         ALOGE("mTransactionCodeToFunction is already set!");
+         return false;
+@@ -504,9 +504,8 @@
+     clazz->onDump = onDump;
+ }
+ 
+-void AIBinder_Class_setTransactionCodeToFunctionNameMap(AIBinder_Class* clazz,
+-                                                        const char** transactionCodeToFunction,
+-                                                        size_t length) {
++void AIBinder_Class_setTransactionCodeToFunctionNameMap(
++        AIBinder_Class* clazz, const char* const* transactionCodeToFunction, size_t length) {
+     LOG_ALWAYS_FATAL_IF(clazz == nullptr || transactionCodeToFunction == nullptr,
+                         "Valid clazz and transactionCodeToFunction are needed to set code to "
+                         "function mapping.");

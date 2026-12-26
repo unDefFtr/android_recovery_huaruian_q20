@@ -1,0 +1,7 @@
+on init
+    setprop sys.usb.configfs 1
+    setprop sys.usb.controller musb-hdrc
+    setprop sys.usb.ffs.aio_compat 1
+
+on property:hwservicemanager.ready=true
+    start boot-hal-1-1

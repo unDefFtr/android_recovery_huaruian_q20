@@ -1,0 +1,586 @@
+diff --git a/data.cpp b/data.cpp
+index 36d544f..535ee8e 100644
+--- a/data.cpp
++++ b/data.cpp
+@@ -987,6 +987,10 @@ void DataManager::SetDefaultValues()
+ 
+   // dispense with the "Create Digest" button (it is only for the 9.0 branch)
+   mConst.SetValue("fox_show_digest_btn", "0");
++  // These are scoped to the current file selection, never persisted.
++  mData.SetValue("q20_offer_keep", 0);
++  mData.SetValue("q20_keep_ota", 0);
++  mData.SetValue("q20_ab_applied", 0);
+ 
+   #if defined(OF_DISABLE_MIUI_SPECIFIC_FEATURES)
+     mData.SetValue("of_no_miui_features", "1");
+@@ -994,6 +998,18 @@ void DataManager::SetDefaultValues()
+     mData.SetValue("of_no_miui_features", "0");
+   #endif
+ 
++  // tw_active_slot can be overridden without rebooting. Only the boot
++  // property identifies the running installer; the helper also checks HAL.
++  if (TWFunc::Path_Exists("/q20-install/install")) {
++    const auto suffix = android::base::GetProperty("ro.boot.slot_suffix", "");
++    if (suffix == "_a" || suffix == "_b") {
++      mConst.SetValue("q20_running_slot", suffix == "_a" ? "A" : "B");
++      mConst.SetValue("q20_target_slot", suffix == "_a" ? "B" : "A");
++      mConst.SetValue("q20_target_boot", suffix == "_a" ? "boot_b" : "boot_a");
++      mData.SetValue("q20_install_ready", "1");
++    }
++  }
++
+   #if defined(OF_NO_REFLASH_CURRENT_ORANGEFOX)
+     mConst.SetValue("fox_disable_reflash_current", "1");
+   #else
+@@ -1386,7 +1402,11 @@ void DataManager::SetDefaultValues()
+   mPersist.SetValue(TW_TIME_ZONE_GUISEL, OF_DEFAULT_TIMEZONE);
+   mPersist.SetValue(TW_TIME_ZONE_GUIOFFSET, "0");
+   mPersist.SetValue(TW_TIME_ZONE_GUIDST, "1");
++#ifdef TW_NO_FLASH_CURRENT_TWRP
++  mConst.SetValue(TW_AUTO_REFLASHTWRP_VAR, "0");
++#else
+   mPersist.SetValue(TW_AUTO_REFLASHTWRP_VAR, "1");
++#endif
+ 
+   // avb2.0 disable
+   // by patching boot image
+diff --git a/gui/action.cpp b/gui/action.cpp
+index bd5da25..e34ea23 100644
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -37,6 +37,7 @@
+ #include <dirent.h>
+ #include <private/android_filesystem_config.h>
+ #include <android-base/properties.h>
++#include <android-base/file.h>
+ 
+ #include <string>
+ #include <sstream>
+@@ -303,6 +304,7 @@ GUIAction::GUIAction(xml_node <> *node):GUIObject(node)
+       ADD_ACTION(setbootslot);
+       ADD_ACTION(repackimage);
+       ADD_ACTION(reflashtwrp);
++      ADD_ACTION(q20install);
+       ADD_ACTION(fixabrecoverybootloop);
+       ADD_ACTION(adb);
+       ADD_ACTION(wlfw);
+@@ -1157,6 +1159,74 @@ int GUIAction::toast(std::string arg)
+   return 0;
+ }
+ 
++// The GUI owns the choice. The installer independently validates the actual
++// boot slot, OTA selection, target image hash, signing key and write guards.
++static string q20_boot_hash;
++
++static const char* q20_helper() {
++	if (access("/q20-install/install", X_OK) == 0) return "/q20-install/install";
++	if (access("/q20-keep/locator", R_OK) == 0 && access("/q20-keep/install", X_OK) == 0)
++		return "/q20-keep/install";
++	return nullptr;
++}
++
++static string q20_target() {
++	const auto suffix = android::base::GetProperty("ro.boot.slot_suffix", "");
++	if (suffix == "_a") return "B";
++	if (suffix == "_b") return "A";
++	return {};
++}
++
++// A selected filename is arbitrary user input. Never pass it through a shell.
++static string q20_probe(const string& path) {
++	const char* helper = q20_helper();
++	if (!helper || q20_target().empty()) return {};
++	int fds[2];
++	if (pipe2(fds, O_CLOEXEC)) return {};
++	const pid_t pid = fork();
++	if (pid == 0) {
++		close(fds[0]);
++		if (dup2(fds[1], STDOUT_FILENO) == -1) _exit(1);
++		execl(helper, helper, "--probe-ota", path.c_str(), nullptr);
++		_exit(1);
++	}
++	close(fds[1]);
++	string hash;
++	bool read_ok = android::base::ReadFdToString(fds[0], &hash);
++	close(fds[0]);
++	int status;
++	if (pid < 0 || TEMP_FAILURE_RETRY(waitpid(pid, &status, 0)) != pid ||
++	    !WIFEXITED(status) || WEXITSTATUS(status) || !read_ok || hash.size() != 64 ||
++	    hash.find_first_not_of("0123456789abcdef") != string::npos) return {};
++	return hash;
++}
++
++static void q20_refresh_offer() {
++	DataManager::SetValue("q20_keep_ota", 0);
++	q20_boot_hash = zip_queue_index == 1 ? q20_probe(zip_queue[0]) : string();
++	DataManager::SetValue("q20_offer_keep", q20_boot_hash.empty() ? 0 : 1);
++}
++
++static bool q20_retain(const string& target) {
++	const char* helper = q20_helper();
++	if (!helper || DataManager::GetIntValue("q20_ab_applied") != 1) return false;
++	gui_msg(Msg("q20_keeping=Keeping OrangeFox on slot {1}…")(target));
++	string result;
++	const string cmd = string(helper) + " --retain " + target + " " + q20_boot_hash;
++	if (TWFunc::Exec_Cmd(cmd, result) == 0 && result == "q20_selected") {
++		gui_msg(Msg("q20_kept=OrangeFox installed. Next boot: slot {1}.")(target));
++		return true;
++	}
++	LOGERR("OrangeFox retention failed: %s\n", result.c_str());
++	if (result == "q20_write_error" || result == "q20_activation_error")
++		gui_err("q20_keep_check=Do not reboot. Check the target boot image and slot first.");
++	else if (result == "q20_charge")
++		gui_err("q20_charge=Connect USB power and charge the battery before trying again.");
++	else if (result == "q20_incompatible")
++		gui_err("q20_incompatible=Incompatible boot image. No changes made.");
++	return false;
++}
++
+ int GUIAction::queuezip(std::string arg __unused)
+ {
+   if (zip_queue_index >= 10)
+@@ -1171,6 +1241,7 @@ int GUIAction::queuezip(std::string arg __unused)
+       DataManager::SetValue(TW_ZIP_QUEUE_COUNT, zip_queue_index);
+       DataManager::SetValue("tw_q_" + to_string(zip_queue_index), DataManager::GetStrValue("tw_file"));
+       find_magisk();
++      q20_refresh_offer();
+     }
+     
+   return 0;
+@@ -1195,6 +1266,8 @@ int GUIAction::cancelzip(std::string arg __unused)
+     {
+       DataManager::SetValue("tw_q_" + to_string(zip_queue_index), "");
+       zip_queue_index--;
++      q20_refresh_offer();
++      if (!zip_queue_index) return queueclear("");
+       string zip_path = zip_queue[zip_queue_index - 1];
+       size_t slashpos = zip_path.find_last_of('/');
+       DataManager::SetValue("tw_zip_location", zip_path.substr(0, slashpos));
+@@ -1210,6 +1283,7 @@ int GUIAction::cancelzip(std::string arg __unused)
+ int GUIAction::queueclear(std::string arg __unused)
+ {
+   zip_queue_index = 0;
++  q20_refresh_offer();
+   DataManager::SetValue(TW_ZIP_QUEUE_COUNT, zip_queue_index);
+   DataManager::SetValue(FOX_INSTALL_PREBUILT_ZIP, "0");
+   return 0;
+@@ -1501,6 +1575,10 @@ int GUIAction::flash(std::string arg)
+   // We're going to jump to this page first, like a loading page
+   gui_changePage(arg);
+ 
++  const bool keep = !simulate && DataManager::GetIntValue("q20_keep_ota") == 1;
++  const string target = keep ? q20_target() : string();
++  DataManager::SetValue("q20_ab_applied", 0);
++
+   // loop through the zip(s) to be installed
+   for (i = 0; i < zip_queue_index; i++)
+     {
+@@ -1508,6 +1586,12 @@ int GUIAction::flash(std::string arg)
+       size_t slashpos = zip_path.find_last_of('/');
+       string zip_filename = (slashpos == string::npos) ? zip_path : zip_path.substr(slashpos + 1);
+       operation_start("Flashing");
++      if (keep && (zip_queue_index != 1 || target.empty() || q20_boot_hash.empty() ||
++                   q20_probe(zip_path) != q20_boot_hash)) {
++          gui_err("q20_ota_changed=Cannot confirm this update. Select the ZIP again.");
++          ret_val = 1;
++          break;
++      }
+ 
+       if ((zip_path.substr(zip_path.size() - 4, 4)) == "ozip")
+ 	{
+@@ -1548,12 +1632,18 @@ int GUIAction::flash(std::string arg)
+        {
+           Fox_Post_Zip_Install(INSTALL_SUCCESS);
+        }
+-
++       if (keep && !q20_retain(target)) {
++          gui_err("q20_keep_failed=System installed, but OrangeFox could not be retained.");
++          ret_val = 1;
++          break;
++       }
++ 
+        usleep(250000);
+      } // for i
+ 
+    zip_queue_index = 0;
+-
++   q20_refresh_offer();
++ 
+    if (wipe_cache)
+     {
+       gui_msg("zip_wipe_cache=One or more zip requested a cache wipe -- Wiping cache now.");
+@@ -2808,6 +2898,35 @@ exit:
+ 	return 0;
+ }
+ 
++int GUIAction::q20install(std::string confirmed)
++{
++	operation_start("Install OrangeFox to other slot");
++	bool installed = false;
++	std::string message;
++	if (simulate) {
++		simulate_progress_bar();
++		message = "q20_simulated";
++	} else if ((confirmed == "A" || confirmed == "B") &&
++	           confirmed == DataManager::GetStrValue("q20_target_slot") &&
++	           TWFunc::Path_Exists("/q20-install/install")) {
++		installed = TWFunc::Exec_Cmd("/q20-install/install --install " + confirmed, message) == 0;
++		if (installed) {
++			DataManager::SetValue("q20_install_ready", 0);
++			PartitionManager.Override_Active_Slot(confirmed);
++			message = "q20_next_boot";
++		}
++	}
++	// FOX CLI requests also complete operations. Keep this page's result
++	// independent of the shared tw_operation_status and tw_action variables.
++	const auto title = simulate ? "q20_preview" : installed ? "q20_installed" : "q20_failed";
++	if (message.compare(0, 4, "q20_") != 0) message = "q20_unknown_error";
++	DataManager::SetValue("q20_result_title", gui_parse_text(gui_lookup(title, "OrangeFox")));
++	DataManager::SetValue("q20_result_message", gui_parse_text(gui_lookup(message, "Check the recovery log.")));
++	DataManager::SetValue("q20_can_reboot", installed ? 1 : 0);
++	operation_end(installed ? 0 : 1);
++	return 0;
++}
++
+ int GUIAction::reflashtwrp(std::string arg __unused)
+ {
+ 	int op_status = 1;
+diff --git a/gui/objects.hpp b/gui/objects.hpp
+index 998a0be..74105f1 100644
+--- a/gui/objects.hpp
++++ b/gui/objects.hpp
+@@ -653,6 +653,7 @@ protected:
+ 	int disable_replace(std::string arg);
+ 	int repackimage(std::string arg);
+ 	int reflashtwrp(std::string arg);
++	int q20install(std::string arg);
+ 	int fixabrecoverybootloop(std::string arg);
+ 	int ftls(std::string arg);
+ 
+diff --git a/gui/theme/common/languages/en.xml b/gui/theme/common/languages/en.xml
+index d798317..76e2d62 100644
+--- a/gui/theme/common/languages/en.xml
++++ b/gui/theme/common/languages/en.xml
+@@ -60,6 +60,12 @@
+ 		<string name="folder">Folder</string>
+ 		<string name="file">File</string>
+ 		<string name="zip_sig_chk">ZIP signature verification</string>
++		<string name="q20_keep_ota">Keep OrangeFox after installing the update</string>
++		<string name="q20_ota_changed">Cannot confirm this update. Select the ZIP again.</string>
++		<string name="q20_keeping">Keeping OrangeFox on slot {1}…</string>
++		<string name="q20_kept">OrangeFox installed. Next boot: slot {1}.</string>
++		<string name="q20_keep_failed">System installed, but OrangeFox could not be retained.</string>
++		<string name="q20_keep_check">Do not reboot. Check the target boot image and slot first.</string>
+ 		<string name="inject_twrp_chk">Inject OrangeFox after install</string>
+ 		<string name="install_reboot_chk">Reboot after installation is complete</string>
+ 		<string name="options_hdr">Options</string>
+@@ -1243,6 +1249,27 @@
+ 		<string name="auto_reflashtwrp_chk">Reflash OrangeFox after flashing a ROM</string>
+ 		<string name="modified_ramdisk_error">ramdisk files have been modified, unable to create ramdisk to flash. fastboot boot OrangeFox and try this option again or go back to Files and install img file as Recovery Ramdisk using Install Ramdisk button.</string>
+ 		<string name="create_ramdisk_error">failed to create ramdisk to flash.</string>
++		<string name="q20_install">Install OrangeFox on slot %q20_target_slot%</string>
++		<string name="q20_target">Update slot %q20_target_slot%’s boot image. Keep slot %q20_running_slot% unchanged.</string>
++		<string name="q20_next_boot">Your device will start from slot %q20_target_slot% on reboot.</string>
++		<string name="q20_power">Keep power connected. Do not restart during installation.</string>
++		<string name="q20_installing">Installing OrangeFox…</string>
++		<string name="q20_installed">OrangeFox installed on slot %q20_target_slot%</string>
++		<string name="q20_failed">Installation incomplete</string>
++		<string name="q20_preview">Installation preview</string>
++		<string name="q20_simulated">This was a simulation. No partitions changed.</string>
++		<string name="q20_charge">Connect USB power and charge the device before retrying.</string>
++		<string name="q20_update">Make sure the system update has finished before retrying.</string>
++		<string name="q20_not_bootable">Start Android on slot %q20_target_slot% once before installing.</string>
++		<string name="q20_slot_error">Check the partition layout and boot slot settings.</string>
++		<string name="q20_unavailable">Unlock the device and start the installer image first.</string>
++		<string name="q20_busy">Another installation is running. Please wait.</string>
++		<string name="q20_bad_files">Damaged installation files. Download the installer again.</string>
++		<string name="q20_read_error">Could not read slot %q20_target_slot%. Check the storage device.</string>
++		<string name="q20_incompatible">Cannot patch this image. Use the original boot image for this ROM.</string>
++		<string name="q20_write_error">Write verification failed. Restore slot %q20_target_slot% before rebooting.</string>
++		<string name="q20_activation_error">Image written. Check the selected boot slot before rebooting.</string>
++		<string name="q20_unknown_error">See the recovery log for details.</string>
+ 		<string name="reflash_twrp">Flash current OrangeFox</string>
+ 		<string name="reflashing_twrp">Flashing OrangeFox...</string>
+ 		<string name="reflash_twrp_complete">Done flashing OrangeFox</string>
+diff --git a/gui/theme/extra-languages/languages/zh_CN.xml b/gui/theme/extra-languages/languages/zh_CN.xml
+index 16d1066..e961b06 100644
+--- a/gui/theme/extra-languages/languages/zh_CN.xml
++++ b/gui/theme/extra-languages/languages/zh_CN.xml
+@@ -92,6 +92,12 @@
+         <string name="folder">文件夹</string>
+         <string name="file">文件</string>
+         <string name="zip_sig_chk">ZIP 文件签名校验</string>
++        <string name="q20_keep_ota">刷入后保留 OrangeFox</string>
++        <string name="q20_ota_changed">无法确认本次更新，请重新选择刷机包。</string>
++        <string name="q20_keeping">正在将 OrangeFox 安装到 {1} 槽…</string>
++        <string name="q20_kept">已保留 OrangeFox，下次将从 {1} 槽启动。</string>
++        <string name="q20_keep_failed">系统已安装，但未能保留 OrangeFox。</string>
++        <string name="q20_keep_check">请勿重启。请先检查目标槽及其启动镜像。</string>
+         <string name="inject_twrp_chk">安装后注入 OrangeFox</string>
+         <string name="install_reboot_chk">安装完成后重启</string>
+         <string name="options_hdr">选项</string>
+@@ -1176,6 +1182,27 @@
+         <string name="auto_reflashtwrp_chk">刷入ROM后重新刷入OrangeFox</string>
+         <string name="modified_ramdisk_error">ramdisk文件已被修改，无法创建ramdisk以进行刷入。 fastboot引导OrangeFox并再次尝试此选项，或返回文件并使用“安装Ramdisk”按钮将img文件安装为恢复Ramdisk。</string>
+         <string name="create_ramdisk_error">无法创建ramdisk以进行刷入。</string>
++        <string name="q20_install">将 OrangeFox 安装到 %q20_target_slot% 槽</string>
++        <string name="q20_target">将更新 %q20_target_slot% 槽的启动镜像，保留当前的 %q20_running_slot% 槽。</string>
++        <string name="q20_next_boot">下次开机将从 %q20_target_slot% 槽启动。</string>
++        <string name="q20_power">安装期间请保持供电，不要重启设备。</string>
++        <string name="q20_installing">正在安装 OrangeFox…</string>
++        <string name="q20_installed">OrangeFox 已安装到 %q20_target_slot% 槽</string>
++        <string name="q20_failed">安装未完成</string>
++        <string name="q20_preview">模拟安装</string>
++        <string name="q20_simulated">这是一次模拟操作，未修改任何分区。</string>
++        <string name="q20_charge">请接入 USB 电源，充电后再试。</string>
++        <string name="q20_update">请先在系统中确认更新已完成，再试一次。</string>
++        <string name="q20_not_bootable">请先从 %q20_target_slot% 槽正常启动一次 Android，再安装。</string>
++        <string name="q20_slot_error">无法确认目标槽。请检查分区和启动槽设置。</string>
++        <string name="q20_unavailable">请确认设备已解锁，并从安装镜像启动。</string>
++        <string name="q20_busy">已有安装任务正在运行，请稍候。</string>
++        <string name="q20_bad_files">安装文件已损坏，请重新下载安装镜像。</string>
++        <string name="q20_read_error">无法读取 %q20_target_slot% 槽的启动镜像，请检查存储设备。</string>
++        <string name="q20_incompatible">无法修补启动镜像。请使用当前系统的原始镜像。</string>
++        <string name="q20_write_error">写入校验失败。请勿重启，先恢复 %q20_target_slot% 槽的启动镜像。</string>
++        <string name="q20_activation_error">已写入镜像，但未确认切槽。重启前请检查启动槽。</string>
++        <string name="q20_unknown_error">请在恢复日志中查看详细原因。</string>
+         <string name="reflash_twrp">刷入当前OrangeFox</string>
+         <string name="reflashing_twrp">正在刷入OrangeFox...</string>
+         <string name="reflash_twrp_complete">完成OrangeFox的刷入</string>
+diff --git a/gui/theme/portrait_hdpi/pages/advanced.xml b/gui/theme/portrait_hdpi/pages/advanced.xml
+index bfed685..44c6482 100644
+--- a/gui/theme/portrait_hdpi/pages/advanced.xml
++++ b/gui/theme/portrait_hdpi/pages/advanced.xml
+@@ -49,6 +49,22 @@
+ 
+ 			<listbox style="group_list">
+ 				<placement x="0" y="%row6_1_y%" w="%screen_w%" h="%adv_additions_h%"/>
++				<listitem name="{@q20_install}">
++					<icon res="wrench"/>
++					<condition var1="fileexists" var2="/q20-install/install"/>
++					<condition var1="q20_install_ready" var2="1"/>
++					<action function="set">tw_back=advanced</action>
++					<action function="set">tw_action=q20install</action>
++					<action function="set">tw_action_param=%q20_target_slot%</action>
++					<action function="set">tw_has_action2=0</action>
++					<action function="set">tw_text1={@q20_install}</action>
++					<action function="set">tw_text2={@q20_target}</action>
++					<action function="set">tw_text3={@q20_next_boot}</action>
++					<action function="set">tw_text4={@q20_power}</action>
++					<action function="set">tw_action_text1={@q20_installing}</action>
++					<action function="set">tw_slider_text={@swipe_to_install}</action>
++					<action function="page">confirm_action</action>
++				</listitem>
+ 				<listitem name="{@reflash_twrp}">
+ 					<icon res="wrench"/>
+ 					<condition var1="fox_branch" op="&gt;=" var2="11"/>
+diff --git a/gui/theme/portrait_hdpi/pages/install.xml b/gui/theme/portrait_hdpi/pages/install.xml
+index cbd4c81..34fdfe0 100644
+--- a/gui/theme/portrait_hdpi/pages/install.xml
++++ b/gui/theme/portrait_hdpi/pages/install.xml
+@@ -53,6 +53,10 @@
+ 				<listitem name="{@zip_sig_chk}">
+ 					<data variable="tw_signed_zip_verify"/>
+ 				</listitem>
++				<listitem name="{@q20_keep_ota}">
++					<condition var1="q20_offer_keep" var2="1"/>
++					<data variable="q20_keep_ota"/>
++				</listitem>
+ 				<listitem name="{@auto_reflashtwrp_chk}">
+ 					<condition var1="fox_branch" op="&gt;=" var2="11"/>
+ 					<condition var1="fox_vab_device" var2="1"/>
+diff --git a/gui/theme/portrait_hdpi/pages/universal.xml b/gui/theme/portrait_hdpi/pages/universal.xml
+index cfb3c6e..1765178 100644
+--- a/gui/theme/portrait_hdpi/pages/universal.xml
++++ b/gui/theme/portrait_hdpi/pages/universal.xml
+@@ -340,9 +340,17 @@
+ 				<action function="toast">{@reflash_twrp_complete}</action>
+ 			</action>
+ 
++			<action>
++				<condition var1="tw_operation_state" var2="1"/>
++				<condition var1="tw_action" var2="q20install"/>
++				<action function="overlay"/>
++				<action function="page">q20_install_result</action>
++			</action>
++
+ 			<action>
+ 				<condition var1="tw_operation_state" var2="1"/>
+ 				<condition var1="tw_action" op="!=" var2="reflashtwrp"/>
++				<condition var1="tw_action" op="!=" var2="q20install"/>
+ 				<action function="overlay"/>
+ 				<action function="page">action_complete</action>
+ 			</action>
+@@ -435,6 +443,41 @@
+ 			</action>
+ 		</page>
+ 
++		<page name="q20_install_result">
++			<template name="base_ex"/>
++			<text style="text_ab_title">
++				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
++				<text>%q20_result_title%</text>
++			</text>
++			<text style="text_body1">
++				<placement x="%gl_text_x%" y="%row1_3_y%"/>
++				<text>%q20_result_message%</text>
++			</text>
++			<button style="btn_raised">
++				<placement x="%btn_raised_left_x%" y="%row_btn1_y%"/>
++				<text>{@back_btn}</text>
++				<action function="key">back</action>
++			</button>
++			<button style="btn_raised_hl">
++				<condition var1="q20_can_reboot" var2="1"/>
++				<placement x="%btn_raised_right_x%" y="%row_btn1_y%" placement="1"/>
++				<text>{@reboot_system_btn}</text>
++				<action function="set">tw_back=main</action>
++				<action function="set">tw_action_param=system</action>
++				<action function="page">rebootcheck</action>
++			</button>
++			<template name="gestures"/>
++			<action>
++				<touch key="home"/>
++				<action function="page">main</action>
++			</action>
++			<action>
++				<touch key="back"/>
++				<action function="set">tw_clear_destination=advanced</action>
++				<action function="page">clear_vars</action>
++			</action>
++		</page>
++
+ 		<page name="action_complete">
+ 			<template name="base_done"/>
+ 
+diff --git a/minuitwrp/graphics.cpp b/minuitwrp/graphics.cpp
+index 959b366..4dcd092 100644
+--- a/minuitwrp/graphics.cpp
++++ b/minuitwrp/graphics.cpp
+@@ -305,16 +305,12 @@ void gr_color(unsigned char r, unsigned char g, unsigned char b, unsigned char a
+     GGLContext *gl = gr_context;
+     GGLint color[4];
+ #if defined(RECOVERY_ARGB) || defined(RECOVERY_BGRA) || defined(RECOVERY_ABGR)
+-    color[0] = ((b << 8) | r) + 1;
+-    color[1] = ((g << 8) | g) + 1;
+-    color[2] = ((r << 8) | b) + 1;
+-    color[3] = ((a << 8) | a) + 1;
+-#else
++    std::swap(r, b);
++#endif
+     color[0] = ((r << 8) | r) + 1;
+     color[1] = ((g << 8) | g) + 1;
+     color[2] = ((b << 8) | b) + 1;
+     color[3] = ((a << 8) | a) + 1;
+-#endif
+     gl->color4xv(gl, color);
+ 
+     gr_is_curr_clr_opaque = (a == 255);
+diff --git a/minuitwrp/graphics_fbdev.cpp b/minuitwrp/graphics_fbdev.cpp
+index 499e0ea..9f8d270 100644
+--- a/minuitwrp/graphics_fbdev.cpp
++++ b/minuitwrp/graphics_fbdev.cpp
+@@ -262,6 +262,17 @@ static GRSurface* fbdev_init(minui_backend* backend) {
+ #else
+     {
+         printf("RECOVERY_GRAPHICS_FORCE_SINGLE_BUFFER := true\n");
++        if (!strncmp(fi.id, "mtkfb", 5) && vi.bits_per_pixel == 32 &&
++            uint64_t(vi.yres) * fi.line_length * 2 <= fi.smem_len) {
++            vi.yres_virtual = vi.yres * 2;
++            vi.yoffset = vi.yres;
++            if (ioctl(fd, FBIOPUT_VSCREENINFO, &vi) == 0 && vi.yoffset == vi.yres) {
++                displayed_buffer = 1;
++                gr_framebuffer[1] = gr_framebuffer[0];
++                gr_framebuffer[1].data += vi.yres * fi.line_length;
++                printf("Q20 fbdev: fixed page at yoffset %u\n", vi.yoffset);
++            }
++        }
+ #endif
+         double_buffered = false;
+         printf("single buffered\n");
+@@ -283,7 +294,7 @@ static GRSurface* fbdev_init(minui_backend* backend) {
+ }
+ 
+ static GRSurface* fbdev_flip(minui_backend* backend __unused) {
+-#if defined(RECOVERY_BGRA)
++#if defined(RECOVERY_BGRA) && !defined(RECOVERY_GRAPHICS_FORCE_SINGLE_BUFFER)
+     // In case of BGRA, do some byte swapping
+     unsigned char* ucfb_vaddr = (unsigned char*)gr_draw->data;
+     for (int idx = 0 ; idx < (gr_draw->height * gr_draw->row_bytes);
+@@ -299,9 +310,23 @@ static GRSurface* fbdev_flip(minui_backend* backend __unused) {
+                gr_draw->height * gr_draw->row_bytes);
+         set_displayed_framebuffer(1-displayed_buffer);
+     } else {
+-        // Copy from the in-memory surface to the framebuffer.
+-        memcpy(gr_framebuffer[0].data, gr_draw->data,
+-               gr_draw->height * gr_draw->row_bytes);
++        const size_t bytes = gr_draw->height * gr_draw->row_bytes;
++        auto* dest = gr_framebuffer[displayed_buffer].data;
++#if defined(RECOVERY_BGRA) && defined(RECOVERY_GRAPHICS_FORCE_SINGLE_BUFFER)
++        if (gr_draw->pixel_bytes == 4) {
++            const auto* src = reinterpret_cast<const uint32_t*>(gr_draw->data);
++            auto* dst = reinterpret_cast<uint32_t*>(dest);
++            for (size_t i = 0; i < bytes / 4; ++i) {
++                const uint32_t c = src[i];
++                dst[i] = (c & 0xff00ff00) | ((c & 255) << 16) | ((c >> 16) & 255);
++            }
++        } else
++#endif
++        {
++            memcpy(dest, gr_draw->data, bytes);
++        }
++        if (displayed_buffer == 1 && ioctl(fb_fd, FBIOPAN_DISPLAY, &vi) < 0)
++            perror("pan failed");
+     }
+     return gr_draw;
+ }
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index b6d2a86..142e1c6 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -48,6 +48,7 @@
+ #include <android-base/chrono_utils.h>
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
++#include <private/android_filesystem_config.h>
+ #include <android-base/properties.h>
+ #include <android-base/strings.h>
+ #include <fstab/fstab.h>
+diff --git a/twrpRepacker.cpp b/twrpRepacker.cpp
+index ca3f824..02a835a 100755
+--- a/twrpRepacker.cpp
++++ b/twrpRepacker.cpp
+@@ -322,6 +322,10 @@ bool twrpRepacker::Repack_Image_And_Flash(const std::string& Target_Image, const
+ }
+ 
+ bool twrpRepacker::Flash_Current_Twrp() {
++#ifdef TW_NO_FLASH_CURRENT_TWRP
++	LOGERR("Generic recovery reflashing is disabled for this device.\n");
++	return false;
++#endif
+ #ifndef OF_RECOVERY_AB_FULL_REFLASH_RAMDISK
+ 	// A/B with dedicated recovery partition
+ 	std::string slot = android::base::GetProperty("ro.boot.slot_suffix", "");
+diff --git a/twrpinstall/twinstall.cpp b/twrpinstall/twinstall.cpp
+index 3691a2f..abe94c4 100755
+--- a/twrpinstall/twinstall.cpp
++++ b/twrpinstall/twinstall.cpp
+@@ -452,6 +452,8 @@ int TWinstall_zip(const char *path, int *wipe_cache, bool check_for_digest)
+ 			TWFunc::IsRecoveryOverwritten(true);
+ 
+ 			ret_val = Run_Update_Binary(path, wipe_cache, AB_OTA_ZIP_TYPE);
++			if (ret_val == INSTALL_SUCCESS)
++				DataManager::SetValue("q20_ab_applied", 1);
+ 
+ 			DataManager::SetValue(FOX_ZIP_INSTALLER_CODE, 1); // mark as custom ROM install
+ 
+@@ -466,7 +468,8 @@ int TWinstall_zip(const char *path, int *wipe_cache, bool check_for_digest)
+ 				PartitionManager.Prepare_All_Super_Volumes();
+ 				gui_warn("mount_vab_partitions=Devices on super may not mount until after rebooting recovery.");
+ 			}
+-			gui_warn("flash_ab_reboot=To flash additional zips, please reboot recovery to switch to the updated slot.");
++			if (DataManager::GetIntValue("q20_keep_ota") != 1)
++				gui_warn("flash_ab_reboot=To flash additional zips, please reboot recovery to switch to the updated slot.");
+ 		} else {
+ 			std::string binary_name("ui.xml");
+ 			ZipEntry64 binary_entry;

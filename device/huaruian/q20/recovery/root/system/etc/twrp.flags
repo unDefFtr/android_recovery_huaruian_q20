@@ -1,0 +1,6 @@
+/boot        emmc /dev/block/by-name/boot     flags=slotselect;backup=1;flashimg=1
+/dtbo        emmc /dev/block/by-name/dtbo     flags=slotselect;backup=1
+/metadata    ext4 /dev/block/by-name/md_udc   flags=fsflags=ro;backup=0;canbewiped=0;wipeingui=0
+/data        ext4 /dev/block/by-name/userdata flags=fsflags=ro;backup=0;canbewiped=1;wipeingui=0;wipeduringfactoryreset=0
+/external_sd auto /dev/block/mmcblk0p1 /dev/block/mmcblk1p1 flags=storage;removable;display="MicroSD"
+/usb_otg     auto /dev/block/sdd1 /dev/block/sdd flags=storage;removable;display="USB OTG"

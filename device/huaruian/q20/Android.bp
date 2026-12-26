@@ -1,0 +1,49 @@
+cc_defaults {
+    name: "q20_fox_init_defaults",
+    srcs: ["q20_unpack.c"],
+    static_executable: true,
+    static_libs: ["libfox_backup_disk", "libarchive_fox", "liblzma", "libz"],
+    stl: "none",
+    cflags: ["-Wall", "-Wextra", "-Werror", "-Os", "-DZ7_ST"],
+}
+
+cc_binary {
+    name: "q20_fox_init",
+    defaults: ["q20_fox_init_defaults"],
+}
+
+cc_binary {
+    name: "q20_fox_diag",
+    defaults: ["q20_fox_init_defaults"],
+    srcs: ["q20_fox_diag.c"],
+    cflags: ["-DQ20_DIAGNOSTIC"],
+}
+
+cc_binary {
+    name: "q20_fox_native",
+    defaults: ["q20_fox_init_defaults"],
+    srcs: ["q20_native.c"],
+    cflags: ["-DQ20_NATIVE"],
+}
+
+cc_binary {
+    name: "q20_fox_installer_init",
+    defaults: ["q20_fox_init_defaults"],
+    cflags: ["-DQ20_INSTALLER"],
+}
+
+cc_binary {
+    name: "q20_fox_install",
+    srcs: ["install.cpp", "patch_boot.cpp", "ota_probe.cpp"],
+    static_libs: ["libavb", "update_metadata-protos"],
+    shared_libs: [
+        "libziparchive",
+        "libprotobuf-cpp-lite",
+        "libbase",
+        "libboot_control_client",
+        "android.hardware.boot-V1-ndk",
+        "libcrypto",
+        "libz",
+    ],
+    cflags: ["-Wall", "-Wextra", "-Werror", "-Os"],
+}
