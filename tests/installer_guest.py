@@ -33,6 +33,9 @@ def run(root, out, current=None):
         initrd = work / 'initrd'
         for name in ('system', 'q20-install'):
             shutil.copytree(root/name, initrd/name, symlinks=True)
+        # This guest replaces PID 1, so reproduce the installer's loader step:
+        # mkbootfs normalizes non-system executables in the outer archive to 0644.
+        (initrd / 'q20-install/install').chmod(0o755)
         for name in ('dev', 'proc', 'sys'):
             (initrd/name).mkdir()
         inputs = work / 'inputs'
