@@ -42,6 +42,7 @@ CPIO_LIMIT = 80 * 1024 * 1024
 PAYLOAD = 'recovery.cpio.xz'
 PAGE = 2048
 IMAGE = ROOT / 'out/OrangeFox-q20-boot.img'
+AONLY_IMAGE = ROOT / 'out/OrangeFox-q20-aonly-recovery.img'
 DIAG_IMAGE = ROOT / 'out/OrangeFox-q20-diag-b.img'
 NORMAL_INIT = PRODUCT / 'system/bin/q20_fox_init'
 DIAG_INIT = PRODUCT / 'system/bin/q20_fox_diag'
@@ -125,7 +126,7 @@ def install_chinese(root):
         face.save(dest / 'fonts' / font.name)
 
 
-def prepare():
+def prepare(aonly=False):
     kernel, ramdisk, dtb = stock_parts()
     require(STOCK_VENDOR.is_file(), f'Missing required stock vendor image: {STOCK_VENDOR}')
     require(file_digest(STOCK_VENDOR) == VENDOR_SHA, 'Not the audited stock vendor_a.img')
@@ -142,10 +143,18 @@ def prepare():
     pre = dest / 'prebuilt'
     overlay = pre / 'recovery/root'
     overlay.mkdir(parents=True, exist_ok=True)
-    extract(ramdisk, overlay, 'first_stage_ramdisk', 'first_stage_ramdisk/*', *HALS)
+    if aonly:
+        (dest / '.q20-aonly').touch()
+        for name in ('recovery.fstab', 'recovery/root/init.recovery.mt6771.rc',
+                     'recovery/root/system/etc/twrp.flags'):
+            shutil.copy2(dest / 'aonly' / Path(name).name, dest / name)
+    else:
+        extract(ramdisk, overlay, 'first_stage_ramdisk', 'first_stage_ramdisk/*', *HALS)
     shutil.copy2(dest / 'recovery/root/init.recovery.mt6771.rc', overlay / 'init.recovery.mt8788.rc')
     install_chinese(overlay)
     for name, source in MANIFESTS.items():
+        if aonly and name.startswith('vendor/'):
+            continue
         target = overlay / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
@@ -155,7 +164,7 @@ def prepare():
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists() or target.read_bytes() != data:
             target.write_bytes(data)
-    print('Q20 stock kernel, DT table, first stage and Himax firmware ready')
+    print('Q20 stock kernel, DT table and Himax firmware ready:', 'A-only' if aonly else 'A/B')
 
 
 def check_dependencies(root):
@@ -181,12 +190,13 @@ def check_loader(path):
     require('AArch64' in elf and 'INTERP' not in elf, 'Initial loader must be static ARM64')
 
 
-def check_recovery(payload, stock, installer=False):
+def check_recovery(payload, stock, installer=False, *, aonly=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         ref = root / 'stock'
         ref.mkdir()
-        extract(stock, ref, 'first_stage_ramdisk/*', *HALS)
+        if not aonly:
+            extract(stock, ref, 'first_stage_ramdisk/*', *HALS)
         decoder = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=128 << 20)
         cpio = decoder.decompress(payload, max_length=CPIO_LIMIT + 1)
         require(decoder.eof and not decoder.unused_data and decoder.check == lzma.CHECK_CRC32
@@ -210,7 +220,10 @@ def check_recovery(payload, stock, installer=False):
         require(os.readlink(root / 'init') == '/system/bin/init', 'Unexpected inner init link')
         require(not (root / 'system/etc/init' / DIAG_RC.name).exists(), 'Unexpected inner logger')
         for name, source in MANIFESTS.items():
-            require((root / name).read_bytes() == source.read_bytes(), f'Wrong manifest: {name}')
+            if aonly and name.startswith('vendor/'):
+                require(not (root / name).exists(), 'A/B HAL manifest in standalone recovery')
+            else:
+                require((root / name).read_bytes() == source.read_bytes(), f'Wrong manifest: {name}')
         require(not (root / 'system/etc/vintf/manifest/android.hardware.boot@1.1.xml').exists(),
                 'Device HAL fragment conflicts with the framework manifest')
         require('ro.minui.pixel_format=BGRA_8888' in (root / 'prop.default').read_text().splitlines(),
@@ -222,8 +235,20 @@ def check_recovery(payload, stock, installer=False):
         for p in ref.rglob('*'):
             if p.is_file():
                 require((root / p.relative_to(ref)).read_bytes() == p.read_bytes(), f'Changed {p.name}')
-        for binary in ['init', 'recovery', 'adbd', 'fastbootd', 'fox', 'lptools',
-                       'hwservicemanager', 'android.hardware.boot@1.1-service', 'bootctl']:
+        binaries = ['init', 'recovery', 'adbd', 'fox', 'lptools']
+        if aonly:
+            for name in (*HALS, 'system/bin/bootctl', 'system/bin/update_engine_sideload',
+                         'system/bin/android.hardware.boot@1.1-service'):
+                require(not (root / name).exists(), f'A/B component in standalone recovery: {name}')
+            require(not list((root / 'first_stage_ramdisk').glob('fstab.*')), 'A/B first stage in recovery')
+            props = (root / 'prop.default').read_text().splitlines()
+            require('ro.virtual_ab.enabled=true' not in props and 'ro.build.ab_update=true' not in props,
+                    'Unexpected A/B properties')
+            for page in ('advanced', 'install'):
+                require('q20_' not in (root / f'twres/pages/{page}.xml').read_text(), 'A/B installer UI')
+        else:
+            binaries += ['fastbootd', 'hwservicemanager', 'android.hardware.boot@1.1-service', 'bootctl']
+        for binary in binaries:
             p = root / 'system/bin' / binary
             with p.open('rb') as f:
                 hdr = f.read(20)
@@ -238,6 +263,8 @@ def check_recovery(payload, stock, installer=False):
                           ('system/etc/twrp.flags', 'recovery/root/system/etc/twrp.flags'),
                           ('init.recovery.mt6771.rc', 'recovery/root/init.recovery.mt6771.rc'),
                           ('init.recovery.mt8788.rc', 'recovery/root/init.recovery.mt6771.rc')]:
+            if aonly:
+                src = Path('aonly') / Path(src).name
             require((root / name).read_bytes() == (ROOT / DEVICE / src).read_bytes(), name)
 
 
@@ -296,7 +323,7 @@ def installer_zip():
     print(target, 'flash after ROM, before leaving OrangeFox')
 
 
-def verify(path, diagnostic=False, installer=False):
+def verify(path, diagnostic=False, installer=False, *, aonly=False):
     img = path.read_bytes()
     kernel, ramdisk, dtb = parts(img)
     k, stock, d = stock_parts()
@@ -329,14 +356,19 @@ def verify(path, diagnostic=False, installer=False):
             check_loader(NATIVE_INIT)
         else:
             require(not (outer / 'q20-install').exists(), 'Installer files outside installer image')
-            check_recovery((outer / PAYLOAD).read_bytes(), stock)
+            check_recovery((outer / PAYLOAD).read_bytes(), stock, aonly=aonly)
+    if aonly:
+        require(img[-64:-60] == b'AVBf', 'Missing recovery AVB footer')
+        info = subprocess.check_output([*AVB, 'info_image', '--image', path], text=True)
+        require(re.search(r'Partition Name:\s+recovery\s+Salt:.*?Flags:\s+1\b', info, re.S),
+                'Expected a non-A/B recovery hash descriptor')
     if img[-64:-60] == b'AVBf':
         require(len(img) == SIZE, 'Wrong signed partition size')
         # avbtool opens <partition>.img next to its input for the hash descriptor.
         with tempfile.TemporaryDirectory() as tmp:
-            boot = Path(tmp) / 'boot.img'
+            boot = Path(tmp) / ('recovery.img' if aonly else 'boot.img')
             boot.symlink_to(path.resolve())
-            key_args = ['--key', TEST_KEY] if installer else []
+            key_args = ['--key', TEST_KEY] if installer or aonly else []
             subprocess.run([*AVB, 'verify_image', '--image', boot, *key_args], check=True)
     else:
         require(len(img) <= SIZE - 69632, 'No room for AVB footer')
@@ -412,12 +444,13 @@ def compact_ramdisk(directory, diagnostic, installer=False):
     return rd
 
 
-def pack(diagnostic=False, installer=False):
+def pack(diagnostic=False, installer=False, *, aonly=False):
     pre = TOP / DEVICE / 'prebuilt'
-    target = INSTALLER_IMAGE if installer else DIAG_IMAGE if diagnostic else IMAGE
+    partition = 'recovery' if aonly else 'boot'
+    target = AONLY_IMAGE if aonly else INSTALLER_IMAGE if installer else DIAG_IMAGE if diagnostic else IMAGE
     target.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-        img = Path(tmp) / 'boot.img'
+        img = Path(tmp) / f'{partition}.img'
         rd = compact_ramdisk(Path(tmp), diagnostic, installer)
         subprocess.run([sys.executable, TOP / 'system/tools/mkbootimg/mkbootimg.py',
                         '--kernel', pre / 'Image.gz', '--ramdisk', rd, '--dtb', pre / 'dtb',
@@ -427,12 +460,15 @@ def pack(diagnostic=False, installer=False):
                         '--cmdline', cmdline(diagnostic or installer),
                         '--os_version', '11.0.0', '--os_patch_level', '2021-12', '-o', img], check=True)
         require(img.stat().st_size <= SIZE - 69632, f'Boot too large: {img.stat().st_size} bytes')
-        key = TEST_KEY if installer else os.environ.get('Q20_AVB_BOOT_KEY')
+        key = TEST_KEY if installer or aonly else os.environ.get('Q20_AVB_BOOT_KEY')
         if key:
-            subprocess.run([*AVB, 'add_hash_footer', '--image', img, '--partition_name', 'boot',
+            if aonly:
+                require(file_digest(key) == TEST_KEY_SHA, 'Not the AOSP RSA2048 test key')
+            flags = ['--do_not_use_ab'] if aonly else []
+            subprocess.run([*AVB, 'add_hash_footer', '--image', img, '--partition_name', partition, *flags,
                             '--partition_size', str(SIZE), '--algorithm', 'SHA256_RSA2048',
                             '--key', key, '--hash_algorithm', 'sha256'], check=True)
-        checksum = verify(img, diagnostic, installer)
+        checksum = verify(img, diagnostic, installer, aonly=aonly)
         img.replace(target)
         target.with_suffix('.img.sha256').write_text(f'{checksum}  {target.name}\n')
         print(target, target.stat().st_size, 'bytes', 'AVB signed' if key else 'UNSIGNED')
@@ -441,8 +477,9 @@ def pack(diagnostic=False, installer=False):
 if __name__ == '__main__':
     require(len(sys.argv) == 2 and sys.argv[1] in (
         'prepare', 'payload', 'verify-payload', 'pack', 'pack-diag', 'verify', 'verify-diag',
-        'installer', 'installer-zip', 'pack-installer', 'verify-installer'),
-        'Usage: q20.py prepare|payload|verify-payload|installer[-zip]|pack[-diag|-installer]|verify[-diag|-installer]')
+        'installer', 'installer-zip', 'pack-installer', 'verify-installer',
+        'prepare-aonly', 'pack-aonly', 'verify-aonly'),
+        'Usage: q20.py prepare[-aonly]|payload|verify-payload|installer[-zip]|pack[-diag|-installer|-aonly]|verify[-diag|-installer|-aonly]')
     diag = sys.argv[1].endswith('-diag')
     if sys.argv[1] in ('installer', 'pack-installer'):
         if sys.argv[1] == 'installer':
@@ -458,10 +495,14 @@ if __name__ == '__main__':
     elif sys.argv[1] == 'verify-payload':
         verify_payload(BUNDLE)
         print(f'{digest(BUNDLE.read_bytes())}  {BUNDLE}')
+    elif sys.argv[1] == 'verify-aonly':
+        print(f'{verify(AONLY_IMAGE, aonly=True)}  {AONLY_IMAGE}')
+    elif sys.argv[1] == 'pack-aonly':
+        pack(aonly=True)
     elif sys.argv[1].startswith('verify'):
         image = DIAG_IMAGE if diag else IMAGE
         print(f'{verify(image, diag)}  {image}')
-    elif sys.argv[1] == 'prepare':
-        prepare()
+    elif sys.argv[1].startswith('prepare'):
+        prepare(aonly=sys.argv[1] == 'prepare-aonly')
     else:
         pack(diag)

@@ -1,0 +1,7 @@
+# Dedicated recovery. Keep encrypted volumes and the bootloader message out of this trial.
+system  /system_root  ext4  ro  wait,logical
+vendor  /vendor       ext4  ro  wait,logical
+product /product      ext4  ro  wait,logical
+/dev/block/by-name/boot     /boot     emmc defaults defaults
+/dev/block/by-name/recovery /recovery emmc defaults defaults
+/dev/block/by-name/dtbo     /dtbo     emmc defaults defaults

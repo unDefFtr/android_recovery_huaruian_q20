@@ -11,7 +11,24 @@ TARGET_NO_RADIOIMAGE := true
 TARGET_OTA_ASSERT_DEVICE := q20,Q20,tb8788p1_64_bsp
 
 # LK passes force_normal_boot at runtime. Never bake it into the cmdline.
+ifneq ($(wildcard $(DEVICE_PATH)/.q20-aonly),)
+AB_OTA_UPDATER := false
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 33554432
+BOARD_USES_FULL_RECOVERY_IMAGE := true
+# Nominal 3.5 GiB for the build graph only. Read the actual layout from liblp.
+BOARD_SUPER_PARTITION_SIZE := 3758096384
+BOARD_MAIN_SIZE := 3755999232
+OF_QUICK_BACKUP_LIST := /boot;/recovery;/dtbo;
+else
 BOARD_USES_RECOVERY_AS_BOOT := true
+AB_OTA_UPDATER := true
+AB_OTA_PARTITIONS := boot dtbo system vendor product vbmeta vbmeta_system vbmeta_vendor
+BOARD_USES_METADATA_PARTITION := true
+BOARD_SUPER_PARTITION_SIZE := 6442450944
+BOARD_MAIN_SIZE := 6440353792
+TW_INCLUDE_FASTBOOTD := true
+OF_QUICK_BACKUP_LIST := /boot;/dtbo;
+endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432
 BOARD_BOOT_HEADER_VERSION := 2
 BOARD_KERNEL_PAGESIZE := 2048
@@ -21,12 +38,7 @@ BOARD_MKBOOTIMG_ARGS := --header_version 2 --kernel_offset 0x80000     --ramdisk
 TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilt/Image.gz
 BOARD_RAMDISK_USE_LZ4 := false
 
-AB_OTA_UPDATER := true
-AB_OTA_PARTITIONS := boot dtbo system vendor product vbmeta vbmeta_system vbmeta_vendor
-BOARD_USES_METADATA_PARTITION := true
-BOARD_SUPER_PARTITION_SIZE := 6442450944
 BOARD_SUPER_PARTITION_GROUPS := main
-BOARD_MAIN_SIZE := 6440353792
 BOARD_MAIN_PARTITION_LIST := system vendor product
 TARGET_COPY_OUT_VENDOR := vendor
 TARGET_COPY_OUT_PRODUCT := product
@@ -56,7 +68,6 @@ TW_NO_CPU_TEMP := true
 TW_EXCLUDE_DEFAULT_USB_INIT := true
 TW_EXCLUDE_MTP := true
 TW_NO_USB_STORAGE := true
-TW_INCLUDE_FASTBOOTD := true
 TW_INCLUDE_LPTOOLS := true
 TW_EXCLUDE_LPDUMP := true
 TW_NO_FLASH_CURRENT_TWRP := true
@@ -68,7 +79,6 @@ TW_EXCLUDE_ZIP := true
 TW_EXCLUDE_BZIP2 := true
 TW_NO_EXFAT := true
 OF_SCREEN_H := 1920
-OF_QUICK_BACKUP_LIST := /boot;/dtbo;
 
 # The A16 adbd executable already embeds its server and service code.
 # Stock e2fsck is static. Don't ship a second libc for first-stage init,

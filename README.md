@@ -27,6 +27,20 @@ bash build.sh verify-payload
 
 `build.sh` 应用 Soong 兼容、显示、安装与 OTA 补丁；`prepare` 核对输入并从 boot 提取内核、DT、首阶段文件及 MTK HAL，从 vendor 提取 Himax 固件，再生成字体子集和 `device/huaruian/q20`。仅可在脚本管理的设备副本中自动同步。`build` 编译 PC 版，`installer` 一次编译 PC 版、安装介质及 ZIP，`installer-zip` 仅生成 ZIP。OrangeFox 会重新生成时间戳和构建 ID；验收同一批次时不要在编译和校验之间再次运行 `build`。不保证不同批次镜像逐字节相同。`verify-payload` 和 `verify-installer` 重验输出。NixOS 有 nix-ld 和 bubblewrap 时以 `nixos.sh` 代替 `build.sh`，依赖仍需在 PATH。`standalone`、`diag` 仅用于开发诊断，不可替代正常启动链。
 
+## A-only 独立 recovery 试验版
+
+使用另一份按上文同步的干净 `FOX_TOP` 和相同的两个 Q20 输入。两种目标共享产品名，使用不同的 OrangeFox 补丁和编译选项，不能共用上游工作树或 `out/target`。
+
+```sh
+bash build.sh aonly
+bash build.sh verify-aonly
+(cd out && sha256sum -c OrangeFox-q20-aonly-recovery.img.sha256)
+```
+
+`out/OrangeFox-q20-aonly-recovery.img` 只面向无槽位后缀、独立 33554432 字节 `recovery` 的试验机。使用已审计的 Q20 原厂内核、内嵌 DT 表和 Himax 触控固件，以公开 AOSP 测试密钥给 `recovery` 描述符签名。编译配置假定 super 为 3.5 GiB，运行时从设备读取动态分区元数据。镜像不含 super 布局或分区调整脚本。未启用 Virtual A/B、Boot HAL、双槽安装与 OTA 保留。挂载表省略 `/data`、`/metadata`、`/misc`，不提供解密和 MTP。ADB、终端和刷包仍能写盘，不能把它当作写保护环境。
+
+已有一台 A-only 实机反馈可以亮屏，触控、ADB、分区识别和刷写尚未验证。先备份本机原厂 recovery 并确认有独立恢复路径，再核对 bootloader 解锁状态、分区精确字节数、原厂 recovery 头、内核、DT、触控及 AVB 策略。测试签名不代表原厂信任。仅在设备支持临时引导且确认兼容后试启动，先检查画面、触控、ADB 和分区识别。不要写入 boot、vbmeta 或 super，不要重锁。以下 A/B 安装说明不适用于此镜像。
+
 ## 使用与限制
 
 - `out/OrangeFox-q20/` 是 PC 工具包，`payload.zip` 不是卡刷包。只处理自己当前 ROM 的原始 boot 分区完整回读。运行前核对来源与摘要，输出文件须不存在。工具不联网、不读取 USB、不刷机、不生成密钥。
