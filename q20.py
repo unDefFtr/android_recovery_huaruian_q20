@@ -165,11 +165,18 @@ def fbe_manifest():
 def prepare_fbe(dest, overlay):
     (dest / '.q20-fbe').touch()
     fstab = dest / 'recovery.fstab'
-    fstab.write_text(fstab.read_text().replace('ro,nosuid', 'ro,noload,nosuid').replace(
+    # Data needs its ext4 journal for the remount after CE unlock. Keep metadata read-only.
+    fstab.write_text(fstab.read_text().replace('/metadata ext4 ro,', '/metadata ext4 ro,noload,').replace(
         'aes-256-cts:v2', 'aes-256-cts:v2,keydirectory=/metadata/vold/q20_d12_b'))
     flags = dest / 'recovery/root/system/etc/twrp.flags'
-    flags.write_text(flags.read_text().replace('fsflags=ro;', 'fsflags=ro,noload;').replace(
-        'canbewiped=1', 'canbewiped=0'))
+    lines = flags.read_text().splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith('/metadata '):
+            lines[i] = line.replace('fsflags=ro;', 'fsflags=ro,noload;')
+        elif line.startswith('/data '):
+            lines[i] = line.replace('fsflags=ro;', 'fsflags=ro,inlinecrypt;').replace(
+                'canbewiped=1', 'canbewiped=0')
+    flags.write_text(''.join(lines))
     target = overlay / 'system/etc/init'
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(dest / 'fbe/q20-crypto.rc', target)

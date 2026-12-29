@@ -1,6 +1,6 @@
 # OrangeFox 16 · HuaRuiAn Q20 / PF135
 
-非官方实验移植，MT8788、Himax、A/B、无独立 recovery 分区。支持中文界面、MTK framebuffer 第二页与色序修正、触控、Boot HAL、USB、fastbootd、独立 Installer 和兼容的本地 A/B OTA 保留选项。历史实机验证覆盖物理 B 的正常启动 / Recovery 分流、GUI 本地安装和同会话侧载 Installer；不代表其他固件可用。常规版不支持 MTP 或用户数据解密。另有适用于 A/B 版 LineageOS 的只读解密实验版。
+非官方实验移植，MT8788、Himax、A/B、无独立 recovery 分区。支持中文界面、MTK framebuffer 第二页与色序修正、触控、Boot HAL、USB、fastbootd、独立 Installer 和兼容的本地 A/B OTA 保留选项。历史实机验证覆盖物理 B 的正常启动 / Recovery 分流、GUI 本地安装和同会话侧载 Installer；不代表其他固件可用。常规版不支持 MTP 或用户数据解密。另有适用于 A/B 版 LineageOS 的 Data 读写实验版。
 
 ## 构建
 
@@ -41,13 +41,15 @@ bash build.sh verify-aonly
 
 已有一台 A-only 实机反馈可以亮屏，触控、ADB、分区识别和刷写尚未验证。先备份本机原厂 recovery 并确认有独立恢复路径，再核对 bootloader 解锁状态、分区精确字节数、原厂 recovery 头、内核、DT、触控及 AVB 策略。测试签名不代表原厂信任。仅在设备支持临时引导且确认兼容后试启动，先检查画面、触控、ADB 和分区识别。不要写入 boot、vbmeta 或 super，不要重锁。以下 A/B 安装说明不适用于此镜像。
 
-## A/B 只读解密实验版
+## A/B Data 读写实验版
 
-仅适用于当前 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥目录为 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。软件实现不提供硬件密钥保护，不能替代原厂 Keymaster 打开硬件绑定的旧卷。此版本不提供 MTP。无锁屏时能进入 Recovery 的人可能直接读取共享存储。
+仅适用于当前 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥目录为 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。软件实现不提供硬件密钥保护，不能替代原厂 Keymaster 打开硬件绑定的旧卷。此版本不提供 MTP。无锁屏时能进入 Recovery 的人可直接读写共享存储。
 
 用上面的锁定清单单独同步一个干净的 `FOX_TOP`，设置同样的原厂输入，运行 `bash build.sh fbe` 和 `bash build.sh verify-fbe`。使用下方 PC 步骤时进入 `out/OrangeFox-q20-fbe/`，保留该 ROM 未加装 Recovery 的原始 boot。不要把 `payload.zip` 当卡刷包，也不要在已装 OrangeFox 的 boot 上叠加。
 
-ARM64 QEMU 已用 LOS 的 `libvold`、软件 KeyMint 和 Keystore2 创建合成卷，跨启动读回设备加密目录和无锁屏用户 0 的 `/data/media/0`。缺少元数据密钥时不挂载 Data，缺少 Keystore 数据库时用户文件保持锁定。三种情况下 `userdata` 和 `md_udc` 摘要均未变化。只读范围针对解密挂载，不涵盖刷写工具或手动块设备操作。尚未验证实机解密。PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，请保留现有凭据和恢复路径。
+Recovery 先只读挂载 `/data`，允许 ext4 在需要时回放日志。用户 0 解锁成功后才尝试原地切换为读写，再将 `/data/media/0` 绑定到 `/sdcard`。OrangeFox 也可能写入设置和日志。`/metadata` 仍以 `ro,noload` 挂载。缺少元数据密钥或 Android 有待处理的检查点时不挂载 Data。禁止在此版本格式化 Data 或清空内部存储。请勿用它执行需要保持磁盘逐字节不变的操作。
+
+原厂 4.14.186 内核已在 B 槽只读版上验证无锁屏解密。PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，尚未验证。请保留现有凭据和恢复路径。
 
 ## 使用与限制
 
