@@ -10,6 +10,79 @@
      start keystore2
  
  service keystore2 /system/bin/keystore2 /tmp/misc/keystore
+--- a/bootable/recovery/mtp/ffs/MtpFfsCompatHandle.cpp
++++ b/bootable/recovery/mtp/ffs/MtpFfsCompatHandle.cpp
+@@ -33,6 +33,7 @@
+ #include <unistd.h>
+ 
+ #include "PosixAsyncIO.h"
++#include "MtpDescriptors.h"
+ #include "MtpFfsCompatHandle.h"
+ #include "mtp.h"
+ 
+@@ -108,7 +109,19 @@
+ 	return ret;
+ }
+ 
++void MtpFfsCompatHandle::close() {
++	// A host reset unbinds the composite gadget. Do not let adbd rebind it
++	// until this transport has written fresh FunctionFS descriptors.
++	android::base::SetProperty("sys.usb.ffs.mtp.ready", "0");
++	closeEndpoints();
++	closeConfig();
++}
++
+ int MtpFfsCompatHandle::start(bool ptp) {
++	if (mControl < 0) {
++		mControl.reset(TEMP_FAILURE_RETRY(open(ptp ? FFS_PTP_EP0 : FFS_MTP_EP0, O_RDWR)));
++		if (mControl < 0 || !writeDescriptors(ptp)) return -1;
++	}
+ 	if (!openEndpoints(ptp))
+ 		return -1;
+ 
+--- a/bootable/recovery/mtp/ffs/MtpFfsCompatHandle.h
++++ b/bootable/recovery/mtp/ffs/MtpFfsCompatHandle.h
+@@ -42,6 +42,8 @@
+ 	 */
+ 	int start(bool ptp) override;
+ 
++	void close() override;
++
+ 	MtpFfsCompatHandle(int controlFd);
+ 	~MtpFfsCompatHandle();
+ };
+--- a/bootable/recovery/mtp/ffs/MtpServer.cpp
++++ b/bootable/recovery/mtp/ffs/MtpServer.cpp
+@@ -168,6 +168,7 @@
+ 	if (mHandle->start(mPtp)) {
+ 		MTPE("Failed to start usb driver!\n");
+ 		mHandle->close();
++		if (android::base::GetBoolProperty("sys.usb.ffs.aio_compat", false)) return;
+         int controlFd = open(FFS_MTP_EP0, O_RDWR);
+         bool ffs_ok = access(FFS_MTP_EP0, W_OK) == 0;
+         if (ffs_ok) {
+@@ -255,7 +256,9 @@
+ 		delete edit;
+ 	}
+ 	mObjectEditList.clear();
+-
++	mSessionOpen = false;
++	mSessionID = 0;
++	mSendObjectHandle = kInvalidObjectHandle;
+ 	mHandle->close();
+ }
+ 
+@@ -924,8 +927,8 @@
+ 	if (!storage)
+ 		return MTP_RESPONSE_INVALID_STORAGE_ID;
+ 
+-	// special case the root
+-	if (parent == MTP_PARENT_ROOT) {
++	// libmtp can request the default destination (0) or the explicit root.
++	if (parent == 0 || parent == MTP_PARENT_ROOT) {
+ 		path.set(storage->getPath());
+ 		parent = 0;
+ 	} else {
 --- a/bootable/recovery/partition.cpp
 +++ b/bootable/recovery/partition.cpp
 @@ -1261,7 +1261,8 @@
@@ -107,6 +180,108 @@
  				Post_Decrypt("");
  			}
  
+@@ -3115,6 +3147,11 @@
+ 
+ bool TWPartitionManager::Enable_MTP(void) {
+ #ifdef TW_HAS_MTP
++	if (!android::base::GetBoolProperty("twrp.user.0.decrypt", false) ||
++	    access("/dev/usb-ffs/mtp/ep0", W_OK) != 0) {
++		LOGERR("MTP requires unlocked user 0 and FunctionFS\n");
++		return false;
++	}
+ 	if (mtppid) {
+ 		LOGINFO("MTP already enabled\n");
+ 		return true;
+@@ -3127,20 +3164,8 @@
+ 		return false;
+ 	}
+ 
+-	char old_value[PROPERTY_VALUE_MAX];
+-	property_get("sys.usb.config", old_value, "");
+-	if (strcmp(old_value, "mtp,adb") != 0) {
+-		char vendor[PROPERTY_VALUE_MAX];
+-		char product[PROPERTY_VALUE_MAX];
+-		property_set("sys.usb.config", "none");
+-		property_get("usb.vendor", vendor, "18D1");
+-		property_get("usb.product.mtpadb", product, "4EE2");
+-		string vendorstr = vendor;
+-		string productstr = product;
+-		TWFunc::write_to_file("/sys/class/android_usb/android0/idVendor", vendorstr);
+-		TWFunc::write_to_file("/sys/class/android_usb/android0/idProduct", productstr);
+-		property_set("sys.usb.config", "mtp,adb");
+-	}
++	// Prepare the MTP descriptors before disconnecting the working ADB interface.
++	property_set("sys.usb.ffs.mtp.ready", "0");
+ 	/* To enable MTP debug, use the twrp command line feature:
+ 	 * twrp set tw_mtp_debug 1
+ 	 */
+@@ -3149,6 +3174,15 @@
+ 	if (mtppid) {
+ 		close(mtppipe[0]); // Host closes read side
+ 		mtp_write_fd = mtppipe[1];
++		using android::base::WaitForProperty;
++		const auto timeout = std::chrono::seconds(5);
++		if (!WaitForProperty("sys.usb.ffs.mtp.ready", "1", timeout) ||
++		    property_set("sys.usb.config", "none") || !WaitForProperty("sys.usb.state", "none", timeout) ||
++		    property_set("sys.usb.config", "mtp,adb") || !WaitForProperty("sys.usb.state", "mtp,adb", timeout)) {
++			LOGERR("Unable to configure MTP, restoring ADB\n");
++			Disable_MTP();
++			return false;
++		}
+ 		DataManager::SetValue("tw_mtp_enabled", 1);
+ 		Add_All_MTP_Storage();
+ 		return true;
+@@ -3182,34 +3216,24 @@
+ }
+ 
+ bool TWPartitionManager::Disable_MTP(void) {
+-	char old_value[PROPERTY_VALUE_MAX];
+ 	property_set("sys.usb.ffs.mtp.ready", "0");
+-	property_get("sys.usb.config", old_value, "");
+-	if (strcmp(old_value, "adb") != 0) {
+-		char vendor[PROPERTY_VALUE_MAX];
+-		char product[PROPERTY_VALUE_MAX];
++	const bool restore_adb = android::base::GetProperty("sys.usb.config", "") != "adb";
++	if (restore_adb) {
+ 		property_set("sys.usb.config", "none");
+-		property_get("usb.vendor", vendor, "18D1");
+-		property_get("usb.product.adb", product, "D001");
+-		string vendorstr = vendor;
+-		string productstr = product;
+-		TWFunc::write_to_file("/sys/class/android_usb/android0/idVendor", vendorstr);
+-		TWFunc::write_to_file("/sys/class/android_usb/android0/idProduct", productstr);
+-		usleep(2000);
++		android::base::WaitForProperty("sys.usb.state", "none", std::chrono::seconds(5));
+ 	}
+ #ifdef TW_HAS_MTP
+ 	if (mtppid) {
+ 		LOGINFO("Disabling MTP\n");
+ 		int status;
+ 		kill(mtppid, SIGKILL);
++		TEMP_FAILURE_RETRY(waitpid(mtppid, &status, 0));
+ 		mtppid = 0;
+-		// We don't care about the exit value, but this prevents a zombie process
+-		waitpid(mtppid, &status, 0);
+ 		close(mtp_write_fd);
+ 		mtp_write_fd = -1;
+ 	}
+ #endif
+-	property_set("sys.usb.config", "adb");
++	if (restore_adb) property_set("sys.usb.config", "adb");
+ #ifdef TW_HAS_MTP
+ 	DataManager::SetValue("tw_mtp_enabled", 0);
+ 	return true;
+@@ -3259,6 +3283,10 @@
+ 			string path = Part->Storage_Path;
+ 			if ((TWFunc::Get_Root_Path(Fox_Home) == Part->Mount_Point) && !Part->Symlink_Path.empty())
+ 				path = Part->Symlink_Path;
++			if (Part->Mount_Point == "/data" && path != "/data/media/0") {
++				LOGERR("Refusing to expose a non-owner Data path over MTP\n");
++				return false;
++			}
+ 			if (path.size() >= sizeof(mtp_message.path)) {
+ 				LOGERR("Storage path '%s' too large for mtpmsg\n", path.c_str());
+ 				return false;
 --- a/system/vold/Decrypt.cpp
 +++ b/system/vold/Decrypt.cpp
 @@ -248,29 +248,10 @@

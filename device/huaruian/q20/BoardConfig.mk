@@ -70,7 +70,9 @@ TW_USE_LEGACY_BATTERY_SERVICES := true
 TW_NO_HAPTICS := true
 TW_NO_CPU_TEMP := true
 TW_EXCLUDE_DEFAULT_USB_INIT := true
+ifeq ($(wildcard $(DEVICE_PATH)/.q20-fbe),)
 TW_EXCLUDE_MTP := true
+endif
 TW_NO_USB_STORAGE := true
 TW_INCLUDE_LPTOOLS := true
 TW_EXCLUDE_LPDUMP := true
@@ -89,6 +91,6 @@ OF_SCREEN_H := 1920
 # or the Keystore CLI.
 BOARD_RECOVERY_IMAGE_PREPARE += rm -f \
     $(TARGET_RECOVERY_ROOT_OUT)/system/bin/keystore_cli_v2 \
-    $(addprefix $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/,$(if $(filter true,$(TW_INCLUDE_CRYPTO)),,libchrome.so) libtwrpmtp-ffs.so \
+    $(addprefix $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/,$(if $(filter true,$(TW_INCLUDE_CRYPTO)),,libchrome.so libtwrpmtp-ffs.so) \
         libadbd.so libadbd_services.so libadbconnection_server.so libapp_processes_protos_lite.so) \
     $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/lib64/*.so;

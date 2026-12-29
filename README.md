@@ -43,7 +43,9 @@ bash build.sh verify-aonly
 
 ## A/B Data 读写实验版
 
-仅适用于当前 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥目录为 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。软件实现不提供硬件密钥保护，不能替代原厂 Keymaster 打开硬件绑定的旧卷。此版本不提供 MTP。无锁屏时能进入 Recovery 的人可直接读写共享存储。
+用户 0 解锁后，OrangeFox 默认通过 MTP 提供内部共享存储 `/data/media/0`，同时保留 ADB。可在「挂载」页开关 MTP。切换时 USB 会重新枚举，传输文件时请勿切换。Linux 的 libmtp 客户端退出时可能重置整个 USB 设备，导致 ADB 短暂断开。未解锁时无法启用 MTP。仅连接可信电脑。
+
+仅适用于当前 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥目录为 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。软件实现不提供硬件密钥保护，不能替代原厂 Keymaster 打开硬件绑定的旧卷。无锁屏时能进入 Recovery 的人可直接读写共享存储。
 
 用上面的锁定清单单独同步一个干净的 `FOX_TOP`，设置同样的原厂输入，运行 `bash build.sh fbe` 和 `bash build.sh verify-fbe`。使用下方 PC 步骤时进入 `out/OrangeFox-q20-fbe/`，保留该 ROM 未加装 Recovery 的原始 boot。不要把 `payload.zip` 当卡刷包，也不要在已装 OrangeFox 的 boot 上叠加。
 

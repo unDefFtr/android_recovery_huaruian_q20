@@ -179,7 +179,8 @@ def prepare_fbe(dest, overlay):
     flags.write_text(''.join(lines))
     target = overlay / 'system/etc/init'
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(dest / 'fbe/q20-crypto.rc', target)
+    for rc in ('q20-crypto.rc', 'q20-mtp.rc'):
+        shutil.copy2(dest / 'fbe' / rc, target)
     for src, dst in FBE_OEM.items():
         path = overlay / 'system' / dst
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -318,8 +319,10 @@ def check_recovery(payload, stock, installer=False, *, aonly=False):
             for src, dst in FBE_OEM.items():
                 require((root / 'system' / dst).read_bytes() == vendor_file(src), f'Wrong {dst}')
             init = root / 'system/etc/init'
-            require((init / 'q20-crypto.rc').read_bytes() == (ROOT / DEVICE / 'fbe/q20-crypto.rc').read_bytes(),
-                    'Wrong FBE init configuration')
+            for rc in ('q20-crypto.rc', 'q20-mtp.rc'):
+                require((init / rc).read_bytes() == (ROOT / DEVICE / 'fbe' / rc).read_bytes(),
+                        f'Wrong FBE init configuration: {rc}')
+            require((root / 'system/lib64/libtwrpmtp-ffs.so').is_file(), 'Missing MTP FunctionFS library')
             require('start q20-keymint' in (init / 'keystore2.rc').read_text(), 'Missing KeyMint trigger')
             require('keydirectory=/metadata/vold/q20_d12_b' in (root / 'system/etc/recovery.fstab').read_text(),
                     'Wrong metadata key directory')
