@@ -1,0 +1,453 @@
+--- a/bootable/recovery/etc/init/keystore2.rc
++++ b/bootable/recovery/etc/init/keystore2.rc
+@@ -6,7 +6,8 @@
+ #
+ # See system/core/init/README.md for information on the init.rc language.
+ 
+-on late-init
++on property:q20.crypto.ready=true
++    start q20-keymint
+     start keystore2
+ 
+ service keystore2 /system/bin/keystore2 /tmp/misc/keystore
+--- a/bootable/recovery/partition.cpp
++++ b/bootable/recovery/partition.cpp
+@@ -2245,6 +2245,12 @@
+ }
+ 
+ bool TWPartition::Wipe_Encryption() {
++	// Q20 shares md_udc between both slots. Never run the format path that
++	// expands the key directory to its entire backing partition.
++	if (Mount_Point == "/data" || Mount_Point == "/metadata") {
++		LOGERR("Formatting %s is disabled in this read-only recovery.\n", Mount_Point.c_str());
++		return false;
++	}
+ 	bool Save_Data_Media = Has_Data_Media;
+ 	bool ret = false;
+ 	std::string the_wipe_fs;
+--- a/bootable/recovery/partitionmanager.cpp
++++ b/bootable/recovery/partitionmanager.cpp
+@@ -525,6 +525,18 @@
+ 	if (recovery_mode)
+ 		Process_Keymaster_Version(ven, false);
+ 	if (ven) ven->UnMount(Display_Error);
++	if (recovery_mode) {
++		// Software KeyMint reads both patch levels once, in its constructor.
++		// Use the same mounted ROM properties as KernelModuleLoader, without
++		// requesting any vendor modules on the stock Q20 kernel.
++		for (const auto& [prop, path] : std::map<std::string, std::string>{
++			{"ro.build.version.security_patch", "/system_root"},
++			{"ro.vendor.build.security_patch", "/vendor"}}) {
++			auto value = TWFunc::Partition_Property_Get(prop, PartitionManager, path, "build.prop");
++			if (!value.empty()) TWFunc::Property_Override(prop, value);
++		}
++		android::base::SetProperty("q20.crypto.ready", "true");
++	}
+ #ifdef OF_LOAD_ROM_MODULES
+ 	// Services that start on this property must not see the ROM's /vendor:
+ 	// they would load its libraries and keep it mounted.
+@@ -690,7 +702,12 @@
+ #ifdef USE_FSCRYPT
+ 			std::vector<std::string> user_devices;
+ 			std::vector<bool> device_aliased;
+-			if (android::vold::fscrypt_mount_metadata_encrypted(Decrypt_Data->Actual_Block_Device, Decrypt_Data->Mount_Point, false, false, Decrypt_Data->Current_File_System, false, user_devices, device_aliased, 0, TWFunc::Path_Exists(additional_fstab) ? additional_fstab : "")) {
++			if (!Key_Directory_Partition || !Key_Directory_Partition->Is_Mounted() ||
++			    !TWFunc::Path_Exists(Decrypt_Data->Key_Directory + "/key/version")) {
++				LOGINFO("Q20: existing metadata key unavailable, leaving Data locked\n");
++				return;
++			}
++			if (android::vold::fscrypt_mount_metadata_encrypted(Decrypt_Data->Actual_Block_Device, Decrypt_Data->Mount_Point, false, false, Decrypt_Data->Current_File_System, false, user_devices, device_aliased, 0, "/etc/recovery.fstab")) {
+ 				std::string crypto_blkdev = android::base::GetProperty("ro.crypto.fs_crypto_blkdev", "error");
+ 				Decrypt_Data->Decrypted_Block_Device = crypto_blkdev;
+ 				LOGINFO("Successfully decrypted metadata encrypted data partition with new block device: '%s'\n", crypto_blkdev.c_str());
+--- a/system/vold/Decrypt.cpp
++++ b/system/vold/Decrypt.cpp
+@@ -248,29 +248,10 @@
+ };
+ 
+ bool Get_Spblob_Data(const std::string& spblob_path, const std::string& handle_str, const std::string& suffix, const std::string& tag, std::string *data) {
+-	bool found_file = false;
+-	std::string file = spblob_path + handle_str + suffix;
+-	if (android::vold::pathExists(file)) {
+-		if (!android::base::ReadFileToString(file, data)) {
+-			printf("Failed to read '%s'\n", file.c_str());
+-		} else
+-			found_file = true;
+-	} else {
+-		printf("trying to read %s_file data with leading 0\n", tag.c_str());
+-		std::vector<std::string> file_paths = {
+-			spblob_path + "0" + handle_str + suffix,
+-			spblob_path + "00" + handle_str + suffix
+-		};
+-		for (auto& file : file_paths) {
+-			if (!android::base::ReadFileToString(file, data)) {
+-				printf("Failed to read '%s'\n", file.c_str());
+-			} else {
+-				found_file = true;
+-				break;
+-			}
+-		}
+-	}
+-	return found_file;
++	// LockSettingsStorage pads file names to 16 digits, unlike Keystore aliases.
++	if (handle_str.empty() || handle_str.size() > 16) return false;
++	const auto file = spblob_path + std::string(16 - handle_str.size(), '0') + handle_str + suffix;
++	return android::base::ReadFileToString(file, data);
+ }
+ 
+ /* C++ replacement for
+@@ -536,6 +517,10 @@
+ 			ks2::KeyEntryResponse keyEntryResponse;
+ 			::ndk::SpAIBinder keystoreBinder(AServiceManager_checkService("android.system.keystore2.IKeystoreService/default"));
+ 			auto keystore = ks2::IKeystoreService::fromBinder(keystoreBinder);
++			if (!keystore) {
++				printf("Keystore2 unavailable\n");
++				return disk_decryption_secret_key;
++			}
+ 			auto rc = keystore->getKeyEntry(keyDescriptor(keystore_alias), &keyEntryResponse);
+ 			if (!rc.isOk()) {
+ 				auto error = unwrapError(rc);
+@@ -673,16 +658,11 @@
+ 
+ bool Decrypt_CE_storage(const userid_t user_id, const std::string& secret) {
+ 	printf("Attempting to unlock user storage\n");
+-	int flags = android::os::IVold::STORAGE_FLAG_CE;
+ 	if (!fscrypt_unlock_ce_storage(user_id, secret)) {
+ 		printf("fscrypt_unlock_ce_storage returned fail\n");
+ 		return false;
+ 	}
+-	printf("Attempting to prepare user storage\n");
+-	if (!fscrypt_prepare_user_storage("", user_id, flags)) {
+-		printf("failed to fscrypt_prepare_user_storage\n");
+-		return false;
+-	}
++	// The system has already provisioned user storage. Leave it read-only.
+ 	printf("User %i Decrypted Successfully!\n", user_id);
+ 	return true;
+ }
+@@ -714,7 +694,8 @@
+ 	// printf("pwd N %i R %i P %i salt ", pwd.scryptN, pwd.scryptR, pwd.scryptP); output_hex((char*)pwd.salt, pwd.salt_len); printf("\n");
+ 	// printf("Password: '%s'\n", Password.c_str());
+ 	// The password token is the password scrypted with the parameters from the password data file
+-	unsigned char password_token[PASSWORD_TOKEN_SIZE];
++	// SyntheticPasswordManager uses Arrays.copyOf for the no-lock credential.
++	unsigned char password_token[PASSWORD_TOKEN_SIZE] = {};
+ 	if (Password != "!") {
+ 		if (!Get_Password_Data(spblob_path, handle_str, &pwd)) {
+ 			printf("Failed to Get_Password_Data\n");
+@@ -806,11 +787,11 @@
+ 			android::sp<android::hardware::gatekeeper::V1_0::IGatekeeper> gk_device;
+ 			constexpr const char gatekeeperServiceName[] = "android.hardware.gatekeeper.IGatekeeper/default";
+ 			if (AServiceManager_isDeclared(gatekeeperServiceName)) {
+-				::ndk::SpAIBinder ks2Binder(AServiceManager_waitForService(gatekeeperServiceName));
++				::ndk::SpAIBinder ks2Binder(AServiceManager_checkService(gatekeeperServiceName));
+ 				aidl_gk_device = AidlIGatekeeper::fromBinder(ks2Binder);
+ 			}
+ 			if (!aidl_gk_device) {
+-				gk_device = ::android::hardware::gatekeeper::V1_0::IGatekeeper::getService();
++				gk_device = ::android::hardware::gatekeeper::V1_0::IGatekeeper::tryGetService();
+ 			}
+ 
+ 			if (!aidl_gk_device && !gk_device) {
+@@ -894,28 +875,26 @@
+ 					return Free_Return(retval, weaver_key, &pwd);
+ 				}
+ 			}
+-			if (gkResponse.response_code() == GKResponseCode::OK) {
+-				if (gkResponse.payload().size() != 0) {
+-					const hw_auth_token_t* hwAuthToken =
+-						reinterpret_cast<const hw_auth_token_t*>(gkResponse.payload().data());
+-					HardwareAuthToken authToken;
+-					authToken.timestamp.milliSeconds = betoh64(hwAuthToken->timestamp);
+-					authToken.challenge = hwAuthToken->challenge;
+-					authToken.userId = hwAuthToken->user_id;
+-					authToken.authenticatorId = hwAuthToken->authenticator_id;
+-					authToken.authenticatorType = static_cast<HardwareAuthenticatorType>(
+-							betoh32(hwAuthToken->authenticator_type));
+-					authToken.mac.assign(&hwAuthToken->hmac[0], &hwAuthToken->hmac[32]);
+-					AIBinder* authzAIBinder = AServiceManager_waitForService("android.security.authorization");
+-					::ndk::SpAIBinder binder(authzAIBinder);
+-					auto service = aidl::android::security::authorization::IKeystoreAuthorization::fromBinder(binder);
+-					if (service == NULL) {
+-						printf("error: could not connect to keystore service\n");
+-						ALOGE("error: could not connect to keystore service\n");
+-					}
+-					auto binder_result = service->addAuthToken(authToken);
+-				}
++			if (gkResponse.response_code() != GKResponseCode::OK ||
++			    gkResponse.payload().size() != sizeof(hw_auth_token_t)) {
++				return Free_Return(retval, weaver_key, &pwd);
+ 			}
++			const hw_auth_token_t* hwAuthToken =
++				reinterpret_cast<const hw_auth_token_t*>(gkResponse.payload().data());
++			HardwareAuthToken authToken;
++			authToken.timestamp.milliSeconds = betoh64(hwAuthToken->timestamp);
++			authToken.challenge = hwAuthToken->challenge;
++			authToken.userId = hwAuthToken->user_id;
++			authToken.authenticatorId = hwAuthToken->authenticator_id;
++			authToken.authenticatorType = static_cast<HardwareAuthenticatorType>(
++				betoh32(hwAuthToken->authenticator_type));
++			authToken.mac.assign(&hwAuthToken->hmac[0], &hwAuthToken->hmac[32]);
++			::ndk::SpAIBinder binder(AServiceManager_checkService("android.security.authorization"));
++			auto service = aidl::android::security::authorization::IKeystoreAuthorization::fromBinder(binder);
++			if (!service || !service->addAuthToken(authToken).isOk()) {
++				printf("Failed to submit Gatekeeper authentication token\n");
++				return Free_Return(retval, weaver_key, &pwd);
++			}
+ 
+ 		}
+ 	}
+--- a/system/vold/FsCrypt.cpp
++++ b/system/vold/FsCrypt.cpp
+@@ -81,7 +81,6 @@
+ 
+ const std::string device_key_dir = std::string() + DATA_MNT_POINT + fscrypt_unencrypted_folder;
+ const std::string device_key_path = device_key_dir + "/key";
+-const std::string device_key_temp = device_key_dir + "/temp";
+ 
+ const std::string user_key_dir = std::string() + DATA_MNT_POINT + "/misc/vold/user_keys";
+ const std::string user_key_temp = user_key_dir + "/temp";
+@@ -218,8 +217,7 @@
+         LOG(INFO) << "Trying user CE key " << ce_key_path;
+         if (retrieveKey(ce_key_path, auth, ce_key)) {
+             LOG(INFO) << "Successfully retrieved key";
+-            s_deferred_fixations.erase(directory_path);
+-            fixate_user_ce_key(directory_path, ce_key_path, paths);
++            // Only the running OS may prune or rename CE key directories.
+             return true;
+         }
+     }
+@@ -551,8 +549,7 @@
+ 
+     KeyBuffer device_key;
+ install:
+-    if (!retrieveOrGenerateKey(device_key_path, device_key_temp, kEmptyAuthentication,
+-                               makeGen(s_data_options), &device_key))
++    if (!retrieveKey(device_key_path, kEmptyAuthentication, &device_key))
+         return false;
+ 
+     // This initializes s_device_policy, which is a global variable so that
+@@ -568,120 +565,19 @@
+         return false;
+     }
+ 
+-    std::string options_string;
+-    if (!OptionsToString(s_device_policy.options, &options_string)) {
+-        LOG(ERROR) << "Unable to serialize options";
+-        return false;
+-    }
+-    std::string options_filename = std::string(DATA_MNT_POINT) + fscrypt_key_mode;
+-    if (!android::vold::writeStringToFile(options_string, options_filename)) return false;
+-
+-    std::string ref_filename = std::string(DATA_MNT_POINT) + fscrypt_key_ref;
++    // Recovery needs the installed DE policy, not Android's per-boot keys
++    // or new reference files on the read-only /data filesystem.
+     de_key_raw_ref = s_device_policy.key_raw_ref;
+-    if (!android::vold::writeStringToFile(s_device_policy.key_raw_ref, ref_filename)) return false;
+-    LOG(INFO) << "Wrote system DE key reference to:" << ref_filename;
+ 
+-    KeyBuffer per_boot_key;
+-    if (!generateStorageKey(makeGen(s_data_options), &per_boot_key)) return false;
+-    EncryptionPolicy per_boot_policy;
+-    if (!install_storage_key(DATA_MNT_POINT, s_data_options, per_boot_key, &per_boot_policy))
+-        return false;
+-    std::string per_boot_ref_filename = std::string("/data") + fscrypt_key_per_boot_ref;
+-    if (!android::vold::writeStringToFile(per_boot_policy.key_raw_ref, per_boot_ref_filename))
+-        return false;
+-    LOG(INFO) << "Wrote per boot key reference to:" << per_boot_ref_filename;
+-
+     return true;
+ }
+ 
+-static bool prepare_special_dirs() {
+-    // Ensure that /data/data and its "alias" /data/user/0 exist, and create the
+-    // bind mount of /data/data onto /data/user/0.  This *should* happen in
+-    // fscrypt_prepare_user_storage().  However, it actually must be done early,
+-    // before the rest of user 0's CE storage is prepared.  This is because
+-    // zygote may need to set up app data isolation before then, which requires
+-    // mounting a tmpfs over /data/data to ensure it remains hidden.  This issue
+-    // arises due to /data/data being in the top-level directory.
+-
+-    // /data/user/0 used to be a symlink to /data/data, so we must first delete
+-    // the old symlink if present.
+-    if (android::vold::IsSymlink(data_user_0_dir) && android::vold::Unlink(data_user_0_dir) != 0)
+-        return false;
+-    // On first boot, we'll be creating /data/data for the first time, and user
+-    // 0's CE key will be installed already since it was just created.  Take the
+-    // opportunity to also set the encryption policy of /data/data right away.
+-    if (s_ce_policies.count(0) != 0) {
+-        const EncryptionPolicy& ce_policy = s_ce_policies[0].internal;
+-        if (!prepare_dir_with_policy(data_data_dir, 0771, AID_SYSTEM, AID_SYSTEM, ce_policy)) {
+-            // Preparing /data/data failed, yet we had just generated a new CE
+-            // key because one wasn't stored.  Before erroring out, try deleting
+-            // the directory and retrying, as it's possible that the directory
+-            // exists with different CE policy from an interrupted first boot.
+-            if (rmdir(data_data_dir.c_str()) != 0) {
+-                PLOG(ERROR) << "rmdir " << data_data_dir << " failed";
+-            }
+-            if (!prepare_dir_with_policy(data_data_dir, 0771, AID_SYSTEM, AID_SYSTEM, ce_policy))
+-                return false;
+-        }
+-    } else {
+-        if (!prepare_dir(data_data_dir, 0771, AID_SYSTEM, AID_SYSTEM)) return false;
+-        // EnsurePolicy() will have to happen later, in fscrypt_prepare_user_storage().
+-    }
+-    if (!prepare_dir(data_user_0_dir, 0700, AID_SYSTEM, AID_SYSTEM)) return false;
+-    if (android::vold::BindMount(data_data_dir, data_user_0_dir) != 0) return false;
+-
+-    // If /data/media/obb doesn't exist, create it and encrypt it with the
+-    // device policy.  Normally, device-policy-encrypted directories are created
+-    // and encrypted by init; /data/media/obb is special because it is located
+-    // in /data/media.  Since /data/media also contains per-user encrypted
+-    // directories, by design only vold can write to it.  As a side effect of
+-    // that, vold must create /data/media/obb.
+-    //
+-    // We must tolerate /data/media/obb being unencrypted if it already exists
+-    // on-disk, since it used to be unencrypted (b/64566063).
+-    if (android::vold::pathExists(media_obb_dir)) {
+-        if (!prepare_dir(media_obb_dir, 0770, AID_MEDIA_RW, AID_MEDIA_RW)) return false;
+-    } else {
+-        if (!prepare_dir_with_policy(media_obb_dir, 0770, AID_MEDIA_RW, AID_MEDIA_RW,
+-                                     s_device_policy))
+-            return false;
+-    }
+-    return true;
+-}
+-
+ bool fscrypt_init_user0_done;
+ 
+ bool fscrypt_init_user0() {
+     LOG(INFO) << "fscrypt_init_user0";
+-
+-    if (IsFbeEnabled()) {
+-        if (!prepare_dir(user_key_dir, 0700, AID_ROOT, AID_ROOT)) return false;
+-        if (!prepare_dir(user_key_dir + "/ce", 0700, AID_ROOT, AID_ROOT)) return false;
+-        if (!prepare_dir(user_key_dir + "/de", 0700, AID_ROOT, AID_ROOT)) return false;
+-
+-        // Create user 0's DE and CE keys if they don't already exist.  Check
+-        // each key independently, since if the first boot was interrupted it is
+-        // possible that the DE key exists but the CE key does not.
+-        if (!de_key_exists(0) && !create_de_key(0, false)) return false;
+-        if (!ce_key_exists(0) && !create_ce_key(0, false)) return false;
+-
+-        // TODO: switch to loading only DE_0 here once framework makes
+-        // explicit calls to install DE keys for secondary users
+-        if (!load_all_de_keys()) return false;
+-    }
+-
+-    // Now that user 0's CE key has been created, we can prepare /data/data.
+-    if (!prepare_special_dirs()) return false;
+-
+-    // With the exception of what is done by prepare_special_dirs() above, we
+-    // only prepare DE storage here, since user 0's CE key won't be installed
+-    // yet unless it was just created.  The framework will prepare the user's CE
+-    // storage later, once their CE key is installed.
+-    if (!fscrypt_prepare_user_storage("", 0, android::os::IVold::STORAGE_FLAG_DE)) {
+-        LOG(ERROR) << "Failed to prepare user 0 storage";
+-        return false;
+-    }
+-
++    if (!IsFbeEnabled() || !de_key_exists(0) || !ce_key_exists(0) ||
++        !load_all_de_keys() || !s_de_policies.count(0)) return false;
+     fscrypt_init_user0_done = true;
+     return true;
+ }
+--- a/system/vold/KeyStorage.cpp
++++ b/system/vold/KeyStorage.cpp
+@@ -360,7 +360,7 @@
+     if (!opHandle) return opHandle;
+ 
+     // If key blob wasn't upgraded, nothing left to do.
+-    // if (!opHandle.getUpgradedBlob()) return opHandle;
++    if (!opHandle.getUpgradedBlob()) return opHandle;
+ 
+ //     if (already_upgraded) {
+ //         LOG(ERROR) << "Unexpected case; already-upgraded key " << upgraded_blob_file
+--- a/system/vold/MetadataCrypt.cpp
++++ b/system/vold/MetadataCrypt.cpp
+@@ -21,6 +21,7 @@
+ #include <string>
+ 
+ #include <fcntl.h>
++#include <sys/mount.h>
+ #include <sys/param.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+@@ -33,7 +34,6 @@
+ #include <libdm/dm.h>
+ #include <libgsi/libgsi.h>
+ 
+-#include "Checkpoint.h"
+ #include "CryptoType.h"
+ #include "EncryptInplace.h"
+ #include "FsCrypt.h"
+@@ -107,27 +107,6 @@
+     }
+ }
+ 
+-static bool mount_via_fs_mgr(const char* mount_point, const char* blk_device, bool needs_encrypt) {
+-    // fs_mgr_do_mount runs fsck. Use setexeccon to run trusted
+-    // partitions in the fsck domain.
+-    if (setexeccon(android::vold::sFsckContext)) {
+-        PLOG(ERROR) << "Failed to setexeccon";
+-        return false;
+-    }
+-    auto mount_rc = fs_mgr_do_mount(&fstab_default, mount_point, blk_device,
+-                                    android::vold::cp_needsCheckpoint(), needs_encrypt);
+-    if (setexeccon(nullptr)) {
+-        PLOG(ERROR) << "Failed to clear setexeccon";
+-        return false;
+-    }
+-    if (mount_rc != 0) {
+-        LOG(ERROR) << "fs_mgr_do_mount failed with rc " << mount_rc;
+-        return false;
+-    }
+-    LOG(INFO) << "Mounted " << mount_point;
+-    return true;
+-}
+-
+ static bool read_key(const std::string& metadata_key_dir, const KeyGeneration& gen, bool first_key,
+                      KeyBuffer* key) {
+     if (metadata_key_dir.empty()) {
+@@ -137,6 +116,8 @@
+     std::string sKey;
+     auto dir = metadata_key_dir + "/key";
+     LOG(INFO) << "metadata_key_dir/key: " << dir;
++    // Only Android may initialize metadata or rotate keys on this volume.
++    if (!gen.allow_gen) return retrieveKey(dir, kEmptyAuthentication, key);
+     if (!MkdirsSync(dir, 0700)) return false;
+     auto in_dsu = android::base::GetBoolProperty("ro.gsid.image_running", false);
+     // !pathExists(dir) does not imply there's a factory reset when in DSU mode.
+@@ -195,6 +176,7 @@
+     if (options.use_hw_wrapped_key) target->SetWrappedKeyV0();
+ 
+     DmTable table;
++    if (is_userdata) table.set_readonly(true);
+     table.AddTarget(std::move(target));
+ 
+     auto& dm = DeviceMapper::Instance();
+@@ -310,6 +292,10 @@
+                                       const std::string& fs_type, bool is_zoned,
+                                       const std::vector<std::string>& user_devices,
+                                       const std::vector<bool>& device_aliased, int64_t length, std::string fstab_path) {
++    if (needs_encrypt || should_format) {
++        LOG(ERROR) << "Recovery only opens existing encrypted volumes";
++        return false;
++    }
+     LOG(INFO) << "fscrypt_mount_metadata_encrypted: " << mount_point
+                << " encrypt: " << needs_encrypt << " format: " << should_format << " with "
+                << fs_type << " block device: " << blk_device << " with zoned " << is_zoned
+@@ -452,7 +438,12 @@
+     }
+ 
+     LOG(INFO) << "Mounting metadata-encrypted filesystem:" << mount_point;
+-    mount_via_fs_mgr(mount_point.c_str(), crypto_blkdev.c_str(), needs_encrypt);
++    // fs_mgr prepares /data with tune2fs or fsck even for a read-only mount.
++    if (mount(crypto_blkdev.c_str(), mount_point.c_str(), data_rec->fs_type.c_str(),
++              data_rec->flags | MS_RDONLY, data_rec->fs_options.c_str()) != 0) {
++        PLOG(ERROR) << "Failed to mount " << mount_point << " read-only";
++        return false;
++    }
+     android::base::SetProperty("ro.crypto.fs_crypto_blkdev", crypto_blkdev);
+ 
+     // Record that there's at least one fstab entry with metadata encryption

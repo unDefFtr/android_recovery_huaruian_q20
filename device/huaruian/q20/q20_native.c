@@ -105,7 +105,9 @@ static int recovery(const char *part, char **argv) {
     if (fd < 0 || TEMP_FAILURE_RETRY(read(fd, &loc, sizeof(loc))) != sizeof(loc))
         return error("cannot read locator");
     close(fd);
-    if (!loc.size || loc.size > (15U << 20) || loc.offset != ((PAYLOAD_END - loc.size) & ~4095U))
+    // The slot-local XZ is read after boot. Only the gzip ramdisk occupies LK's window.
+    if (!loc.size || loc.size >= PAYLOAD_END || !loc.offset ||
+        loc.offset != ((PAYLOAD_END - loc.size) & ~4095U))
         return error("invalid locator");
     unsigned char *xz = malloc(loc.size);
     if (!xz || !read_payload(part, &loc, xz)) return error("cannot read slot payload");

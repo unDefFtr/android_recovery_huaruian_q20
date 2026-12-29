@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
 TOP = Path(os.environ.get('FOX_TOP', ROOT / 'upstream/fox_16.0')).resolve()
@@ -53,7 +54,8 @@ INSTALLER_IMAGE = ROOT / 'out/OrangeFox-q20-installer.img'
 # Only this public AOSP fixture may be distributed with the installer.
 TEST_KEY = TOP / 'external/avb/test/data/testkey_rsa2048.pem'
 TEST_KEY_SHA = 'f1d5765a2bdfb92fb08aee021107c7ac1a7a3f590dafd853771c85375ef0fbd7'
-DIST = ROOT / 'out/OrangeFox-q20'
+FBE = sys.argv[1:2] in (['prepare-fbe'], ['payload-fbe'], ['verify-fbe'])
+DIST = ROOT / ('out/OrangeFox-q20-fbe' if FBE else 'out/OrangeFox-q20')
 BUNDLE = DIST / 'payload.zip'
 DIAG_RC = ROOT / DEVICE / 'q20-fox-log.rc'
 AVB = [sys.executable, TOP / 'external/avb/avbtool.py']
@@ -126,6 +128,59 @@ def install_chinese(root):
         face.save(dest / 'fonts' / font.name)
 
 
+GATEKEEPER = 'android.hardware.gatekeeper@1.0-service'
+KEYMINT = 'android.hardware.security.keymint-service'
+FBE_OEM = {
+    'bin/teed': 'bin/teed',
+    'bin/hw/' + GATEKEEPER: 'bin/' + GATEKEEPER,
+    'lib64/libteec.so': 'lib64/libteec.so',
+    'lib64/hw/gatekeeper.trustkernel.so': 'lib64/hw/gatekeeper.trustkernel.so',
+    'lib64/hw/android.hardware.gatekeeper@1.0-impl.so': 'lib64/hw/android.hardware.gatekeeper@1.0-impl.so',
+    'app/t6/cfg.ini': 'etc/t6/cfg.ini',
+    'app/t6/02662e8e-e126-11e5-b86d9a79f06e9478.ta': 'etc/t6/02662e8e-e126-11e5-b86d9a79f06e9478.ta',
+}
+
+
+def vendor_file(name):
+    data = subprocess.check_output(['debugfs', '-R', 'cat /' + name, STOCK_VENDOR],
+                                   stderr=subprocess.DEVNULL)
+    require(data, f'Missing stock vendor file: {name}')
+    return data
+
+
+def fbe_manifest():
+    manifest = ET.parse(MANIFESTS['vendor/etc/vintf/manifest.xml']).getroot()
+    manifest.set('version', '5.0')
+    oem = ET.fromstring(vendor_file('etc/vintf/manifest.xml'))
+    gatekeeper, = oem.findall("hal[name='android.hardware.gatekeeper']")
+    manifest.append(gatekeeper)
+    base = TOP / 'hardware/interfaces/security/keymint/aidl/default'
+    for service in ('keymint', 'secureclock', 'sharedsecret'):
+        fragment = base / f'android.hardware.security.{service}-service.xml'
+        manifest.extend(ET.parse(fragment).getroot().findall('hal'))
+    ET.indent(manifest)
+    return ET.tostring(manifest)
+
+
+def prepare_fbe(dest, overlay):
+    (dest / '.q20-fbe').touch()
+    fstab = dest / 'recovery.fstab'
+    fstab.write_text(fstab.read_text().replace('ro,nosuid', 'ro,noload,nosuid').replace(
+        'aes-256-cts:v2', 'aes-256-cts:v2,keydirectory=/metadata/vold/q20_d12_b'))
+    flags = dest / 'recovery/root/system/etc/twrp.flags'
+    flags.write_text(flags.read_text().replace('fsflags=ro;', 'fsflags=ro,noload;').replace(
+        'canbewiped=1', 'canbewiped=0'))
+    target = overlay / 'system/etc/init'
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(dest / 'fbe/q20-crypto.rc', target)
+    for src, dst in FBE_OEM.items():
+        path = overlay / 'system' / dst
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(vendor_file(src))
+        path.chmod(0o755 if dst.startswith('bin/') else 0o644)
+    (overlay / 'vendor/etc/vintf/manifest.xml').write_bytes(fbe_manifest())
+
+
 def prepare(aonly=False):
     kernel, ramdisk, dtb = stock_parts()
     require(STOCK_VENDOR.is_file(), f'Missing required stock vendor image: {STOCK_VENDOR}')
@@ -158,6 +213,8 @@ def prepare(aonly=False):
         target = overlay / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    if FBE:
+        prepare_fbe(dest, overlay)
     for path, data in [('Image.gz', kernel), ('dtb', dtb),
                        ('recovery/root/system/etc/firmware/Himax_firmware.bin', firmware)]:
         target = pre / path
@@ -223,7 +280,8 @@ def check_recovery(payload, stock, installer=False, *, aonly=False):
             if aonly and name.startswith('vendor/'):
                 require(not (root / name).exists(), 'A/B HAL manifest in standalone recovery')
             else:
-                require((root / name).read_bytes() == source.read_bytes(), f'Wrong manifest: {name}')
+                expected = fbe_manifest() if FBE and name.startswith('vendor/') else source.read_bytes()
+                require((root / name).read_bytes() == expected, f'Wrong manifest: {name}')
         require(not (root / 'system/etc/vintf/manifest/android.hardware.boot@1.1.xml').exists(),
                 'Device HAL fragment conflicts with the framework manifest')
         require('ro.minui.pixel_format=BGRA_8888' in (root / 'prop.default').read_text().splitlines(),
@@ -248,6 +306,16 @@ def check_recovery(payload, stock, installer=False, *, aonly=False):
                 require('q20_' not in (root / f'twres/pages/{page}.xml').read_text(), 'A/B installer UI')
         else:
             binaries += ['fastbootd', 'hwservicemanager', 'android.hardware.boot@1.1-service', 'bootctl']
+        if FBE:
+            binaries += [KEYMINT, 'keystore2', 'teed', GATEKEEPER]
+            for src, dst in FBE_OEM.items():
+                require((root / 'system' / dst).read_bytes() == vendor_file(src), f'Wrong {dst}')
+            init = root / 'system/etc/init'
+            require((init / 'q20-crypto.rc').read_bytes() == (ROOT / DEVICE / 'fbe/q20-crypto.rc').read_bytes(),
+                    'Wrong FBE init configuration')
+            require('start q20-keymint' in (init / 'keystore2.rc').read_text(), 'Missing KeyMint trigger')
+            require('keydirectory=/metadata/vold/q20_d12_b' in (root / 'system/etc/recovery.fstab').read_text(),
+                    'Wrong metadata key directory')
         for binary in binaries:
             p = root / 'system/bin' / binary
             with p.open('rb') as f:
@@ -265,7 +333,7 @@ def check_recovery(payload, stock, installer=False, *, aonly=False):
                           ('init.recovery.mt8788.rc', 'recovery/root/init.recovery.mt6771.rc')]:
             if aonly:
                 src = Path('aonly') / Path(src).name
-            require((root / name).read_bytes() == (ROOT / DEVICE / src).read_bytes(), name)
+            require((root / name).read_bytes() == ((TOP if FBE else ROOT) / DEVICE / src).read_bytes(), name)
 
 
 def checksums(files):
@@ -390,7 +458,7 @@ def verify_payload(path):
     with zipfile.ZipFile(path) as bundle:
         require(bundle.namelist() == ['init', PAYLOAD], 'Unexpected payload contents')
         require(bundle.read('init') == NATIVE_INIT.read_bytes(), 'Stale native loader')
-        check_ramdisk(bundle.getinfo(PAYLOAD).file_size)
+        require(0 < bundle.getinfo(PAYLOAD).file_size <= SIZE - 69632, 'XZ exceeds boot partition budget')
         check_recovery(bundle.read(PAYLOAD), stock_parts()[1])
 
 
@@ -478,7 +546,7 @@ if __name__ == '__main__':
     require(len(sys.argv) == 2 and sys.argv[1] in (
         'prepare', 'payload', 'verify-payload', 'pack', 'pack-diag', 'verify', 'verify-diag',
         'installer', 'installer-zip', 'pack-installer', 'verify-installer',
-        'prepare-aonly', 'pack-aonly', 'verify-aonly'),
+        'prepare-aonly', 'pack-aonly', 'verify-aonly', 'prepare-fbe', 'payload-fbe', 'verify-fbe'),
         'Usage: q20.py prepare[-aonly]|payload|verify-payload|installer[-zip]|pack[-diag|-installer|-aonly]|verify[-diag|-installer|-aonly]')
     diag = sys.argv[1].endswith('-diag')
     if sys.argv[1] in ('installer', 'pack-installer'):
@@ -490,9 +558,9 @@ if __name__ == '__main__':
         installer_zip()
     elif sys.argv[1] == 'verify-installer':
         print(f'{verify(INSTALLER_IMAGE, installer=True)}  {INSTALLER_IMAGE}')
-    elif sys.argv[1] == 'payload':
+    elif sys.argv[1] in ('payload', 'payload-fbe'):
         release()
-    elif sys.argv[1] == 'verify-payload':
+    elif sys.argv[1] in ('verify-payload', 'verify-fbe'):
         verify_payload(BUNDLE)
         print(f'{digest(BUNDLE.read_bytes())}  {BUNDLE}')
     elif sys.argv[1] == 'verify-aonly':

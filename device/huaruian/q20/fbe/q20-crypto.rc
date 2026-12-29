@@ -1,0 +1,41 @@
+# Keep the software backend used to provision the current LOS volume.
+# keystore2.rc starts it after reading the mounted ROM's patch levels.
+service q20-keymint /system/bin/android.hardware.security.keymint-service
+    class early_hal
+    disabled
+    user nobody
+    seclabel u:r:recovery:s0
+
+on init
+    setprop ro.hardware.gatekeeper trustkernel
+
+on property:q20.crypto.ready=true
+    chmod 0660 /dev/tkcoredrv
+    chown root system /dev/tkcoredrv
+    chmod 0660 /dev/rpmb0
+    chown root system /dev/rpmb0
+    mkdir /mnt/vendor 0755 root root
+    mkdir /mnt/vendor/persist 0755 root root
+    mount ext4 /dev/block/by-name/persist /mnt/vendor/persist ro nosuid nodev noatime noload
+    mkdir /tmp/t6 0700 system system
+    mkdir /tmp/t6/fs 0700 system system
+    mkdir /tmp/t6/app 0700 system system
+    start q20-teed
+
+service q20-teed /system/bin/teed --datapath /tmp/t6/fs --sptapath /tmp/t6/app --systapath /system/etc/t6 --rpmbdev /dev/rpmb0 --prot /mnt/vendor/persist/t6 --logpath /tmp/t6/tkcore.log --proprefix vendor.trustkernel
+    disabled
+    oneshot
+    user system
+    group system
+    capabilities SYS_RAWIO
+    seclabel u:r:recovery:s0
+
+on property:vendor.trustkernel.ready=true && property:hwservicemanager.ready=true
+    start q20-gatekeeper
+
+service q20-gatekeeper /system/bin/android.hardware.gatekeeper@1.0-service
+    disabled
+    oneshot
+    user system
+    group system
+    seclabel u:r:recovery:s0

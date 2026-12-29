@@ -107,7 +107,9 @@ def load_payload(path):
     with zipfile.ZipFile(path) as bundle:
         require(sorted(bundle.namelist()) == ['init', PAYLOAD], 'Unexpected payload ZIP members')
         for entry in bundle.infolist():
-            require(entry.compress_type == zipfile.ZIP_STORED and 0 < entry.file_size <= RAMDISK_LIMIT,
+            # The XZ lives after the DT table. patch() checks its exact available space.
+            limit = RAMDISK_LIMIT if entry.filename == 'init' else SIZE - AVB_RESERVE
+            require(entry.compress_type == zipfile.ZIP_STORED and 0 < entry.file_size <= limit,
                     'Expected bounded, stored ZIP members')
         loader, xz = bundle.read('init'), bundle.read(PAYLOAD)
     arm64(loader, static=True)

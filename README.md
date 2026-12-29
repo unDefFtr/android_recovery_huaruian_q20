@@ -1,6 +1,6 @@
 # OrangeFox 16 · HuaRuiAn Q20 / PF135
 
-非官方实验移植，MT8788、Himax、A/B、无独立 recovery 分区。支持中文界面、MTK framebuffer 第二页与色序修正、触控、Boot HAL、USB、fastbootd、独立 Installer 和兼容的本地 A/B OTA 保留选项。历史实机验证覆盖物理 B 的正常启动 / Recovery 分流、GUI 本地安装和同会话侧载 Installer；不代表其他固件可用。不支持 MTP 或用户数据解密。
+非官方实验移植，MT8788、Himax、A/B、无独立 recovery 分区。支持中文界面、MTK framebuffer 第二页与色序修正、触控、Boot HAL、USB、fastbootd、独立 Installer 和兼容的本地 A/B OTA 保留选项。历史实机验证覆盖物理 B 的正常启动 / Recovery 分流、GUI 本地安装和同会话侧载 Installer；不代表其他固件可用。常规版不支持 MTP 或用户数据解密。另有适用于 A/B 版 LineageOS 的只读解密实验版。
 
 ## 构建
 
@@ -40,6 +40,14 @@ bash build.sh verify-aonly
 `out/OrangeFox-q20-aonly-recovery.img` 只面向无槽位后缀、独立 33554432 字节 `recovery` 的试验机。使用已审计的 Q20 原厂内核、内嵌 DT 表和 Himax 触控固件，以公开 AOSP 测试密钥给 `recovery` 描述符签名。编译配置假定 super 为 3.5 GiB，运行时从设备读取动态分区元数据。镜像不含 super 布局或分区调整脚本。未启用 Virtual A/B、Boot HAL、双槽安装与 OTA 保留。挂载表省略 `/data`、`/metadata`、`/misc`，不提供解密和 MTP。ADB、终端和刷包仍能写盘，不能把它当作写保护环境。
 
 已有一台 A-only 实机反馈可以亮屏，触控、ADB、分区识别和刷写尚未验证。先备份本机原厂 recovery 并确认有独立恢复路径，再核对 bootloader 解锁状态、分区精确字节数、原厂 recovery 头、内核、DT、触控及 AVB 策略。测试签名不代表原厂信任。仅在设备支持临时引导且确认兼容后试启动，先检查画面、触控、ADB 和分区识别。不要写入 boot、vbmeta 或 super，不要重锁。以下 A/B 安装说明不适用于此镜像。
+
+## A/B 只读解密实验版
+
+仅适用于当前 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥目录为 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。软件实现不提供硬件密钥保护，不能替代原厂 Keymaster 打开硬件绑定的旧卷。此版本不提供 MTP。无锁屏时能进入 Recovery 的人可能直接读取共享存储。
+
+用上面的锁定清单单独同步一个干净的 `FOX_TOP`，设置同样的原厂输入，运行 `bash build.sh fbe` 和 `bash build.sh verify-fbe`。使用下方 PC 步骤时进入 `out/OrangeFox-q20-fbe/`，保留该 ROM 未加装 Recovery 的原始 boot。不要把 `payload.zip` 当卡刷包，也不要在已装 OrangeFox 的 boot 上叠加。
+
+ARM64 QEMU 已用 LOS 的 `libvold`、软件 KeyMint 和 Keystore2 创建合成卷，跨启动读回设备加密目录和无锁屏用户 0 的 `/data/media/0`。缺少元数据密钥时不挂载 Data，缺少 Keystore 数据库时用户文件保持锁定。三种情况下 `userdata` 和 `md_udc` 摘要均未变化。只读范围针对解密挂载，不涵盖刷写工具或手动块设备操作。尚未验证实机解密。PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，请保留现有凭据和恢复路径。
 
 ## 使用与限制
 

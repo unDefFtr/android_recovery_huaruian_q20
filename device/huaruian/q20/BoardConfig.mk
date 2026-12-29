@@ -27,6 +27,11 @@ BOARD_USES_METADATA_PARTITION := true
 BOARD_SUPER_PARTITION_SIZE := 6442450944
 BOARD_MAIN_SIZE := 6440353792
 TW_INCLUDE_FASTBOOTD := true
+ifneq ($(wildcard $(DEVICE_PATH)/.q20-fbe),)
+TW_INCLUDE_CRYPTO := true
+TW_RECOVERY_ADDITIONAL_RELINK_LIBRARY_FILES = $(addprefix $(TARGET_OUT_SHARED_LIBRARIES)/,libsysutils.so dropboxmanager_aidl-cpp.so)
+TW_RECOVERY_ADDITIONAL_RELINK_BINARY_FILES = $(TARGET_OUT_VENDOR_EXECUTABLES)/hw/android.hardware.security.keymint-service
+endif
 OF_QUICK_BACKUP_LIST := /boot;/dtbo;
 endif
 BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432
@@ -47,8 +52,7 @@ BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := ext4
 TARGET_USERIMAGES_USE_EXT4 := true
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery.fstab
-# Vendor's keydirectory makes Wipe_Encryption format all of md_udc.
-# Use the Recovery policy only; the ROM still uses both native fstabs.
+# Only the recovery fstab knows which metadata directory belongs to this ROM.
 TW_SKIP_ADDITIONAL_FSTAB := true
 
 TW_THEME := portrait_hdpi
@@ -82,9 +86,9 @@ OF_SCREEN_H := 1920
 
 # The A16 adbd executable already embeds its server and service code.
 # Stock e2fsck is static. Don't ship a second libc for first-stage init,
-# or the CLI for a KeyMint stack that is absent in this recovery.
+# or the Keystore CLI.
 BOARD_RECOVERY_IMAGE_PREPARE += rm -f \
     $(TARGET_RECOVERY_ROOT_OUT)/system/bin/keystore_cli_v2 \
-    $(addprefix $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/,libchrome.so libtwrpmtp-ffs.so \
+    $(addprefix $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/,$(if $(filter true,$(TW_INCLUDE_CRYPTO)),,libchrome.so) libtwrpmtp-ffs.so \
         libadbd.so libadbd_services.so libadbconnection_server.so libapp_processes_protos_lite.so) \
     $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/lib64/*.so;
