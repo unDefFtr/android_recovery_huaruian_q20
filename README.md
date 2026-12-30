@@ -68,7 +68,9 @@ ROM 安装成功后，安装器才会核对 OTA 声明的 boot 摘要并修补�
 
 这版只支持 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥在 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。原厂 Keymaster 绑定到硬件的旧卷用这版解不开。
 
-实机验证过的是早期只读版，当时 B 槽用原厂 4.14.186 内核，没有设锁屏。现在的版本增加了读写和 MTP。PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，尚未验证。请保留原有凭据和恢复途径。
+在原厂 4.14.186 内核的 A/B 版 Q20 上，已有的 LineageOS 数据和 D14-S 首次开机新建的卷都测过。没设锁屏时，OrangeFox 能读写内部存储。Linux 电脑通过 MTP 传进去的文件和在 Recovery 里写的文件，重启回 Android 后都能读回，内容一致。
+
+PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，尚未验证。请保留原有凭据和恢复途径。
 
 找不到元数据密钥，或者 Android 还有待处理的检查点时，Recovery 不挂载 Data。正常情况下先只读挂载 `/data`，用户 0 解锁后再尝试切换成读写，把 `/data/media/0` 绑定到 `/sdcard`。`/metadata` 始终以 `ro,noload` 挂载。
 
