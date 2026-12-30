@@ -1,75 +1,162 @@
-# OrangeFox 16 · HuaRuiAn Q20 / PF135
+# OrangeFox 16 for HuaRuiAn Q20
 
-非官方实验移植，MT8788、Himax、A/B、无独立 recovery 分区。支持中文界面、MTK framebuffer 第二页与色序修正、触控、Boot HAL、USB、fastbootd、独立 Installer 和兼容的本地 A/B OTA 保留选项。历史实机验证覆盖物理 B 的正常启动 / Recovery 分流、GUI 本地安装和同会话侧载 Installer；不代表其他固件可用。常规版不支持 MTP 或用户数据解密。另有适用于 A/B 版 LineageOS 的 Data 读写实验版。
+Q20 / PF135（MT8788、Himax 触控）的非官方 OrangeFox 移植。A/B 版没有独立的 recovery 分区，正常开机和进 Recovery 都用本槽的 boot。动手前先备份要修改的那个槽的原始 boot，记好对应的 ROM 版本和槽位。
 
-## 构建
+## 选哪个版本
 
-锁定的 25Q2 Binder 源码与 25Q4 ABI 描述存在指针限定差异；`binder-ndk.patch` 移植 [LineageOS 对应声明和实现](https://github.com/LineageOS/android_frameworks_native/tree/26f530caefb3217766469d9731ee602c83f48e84/libs/binder/ndk)，保留上游 ABI 检查与基准文件。
+| 设备和用途 | 文件 | 内部存储 |
+| --- | --- | --- |
+| A/B，刷包、用 ADB 或 fastbootd | `OrangeFox-q20/` 或单独的 Installer | 不解密 Data，没有 MTP |
+| A/B，需要读写 [Q20 LineageOS 23.2](https://github.com/undefftr/android_device_huaruian_q20) 的文件 | `OrangeFox-q20-fbe/` | [FBE 实验版](#fbe-实验版)，用户 0 解锁后可用 MTP |
+| A-only，有独立的 32 MiB recovery 分区 | `OrangeFox-q20-aonly-recovery.img` | [独立 recovery](#a-only-独立-recovery)，不挂载 Data，没有 MTP |
 
-Linux x86_64 Android 构建环境，Git、repo、Bash、Python 3.11+（lzma）、OpenSSL、e2fsprogs、cpio、rsync、binutils、flex、bison、unzip。不要在已有修改的上游工作树运行。`fox-16.0.lock.xml` 固定实际使用的各项目提交，含 [OrangeFox](https://gitlab.com/OrangeFox/Manifest/-/tree/57c0eb5f6bba9474940d4009cb54388af89ad716)、AOSP、LineageOS、TeamWin、lptools 和 fontTools 4.49.0。不是只锁 manifest 分支。
+**`payload.zip` 不能卡刷。** 它是给电脑上的 `patch_boot.py` 用的。刷完 ROM 后可以接着刷的包叫 `OrangeFox-q20-Installer.zip`。自己编译请看[构建步骤](#从源码编译)。
 
-从本仓根目录执行（新版 repo 的 standalone manifest 模式）：
+A/B 版支持中文界面和触控，修正了 MTK framebuffer 第二页和色序问题，也适配了 Boot HAL、USB 和 fastbootd。在 B 槽测过正常开机、进入 Recovery、从界面安装本地包，以及刷完 ROM 后不重启直接侧载 Installer。其他固件还要单独验证。
+
+## 在电脑上修补 boot
+
+常规 A/B 和 FBE 版都可以这样用。进入解压后的工具包目录。自己编译的话，分别在 `out/OrangeFox-q20/` 和 `out/OrangeFox-q20-fbe/`。
+
+- `ORIGINAL_BOOT` 指向目标槽完整的 32 MiB boot 分区备份，必须是当前 ROM 还没装过 OrangeFox 的原件。
+- `Q20_AVB_KEY` 指向与该 ROM 的 AVB 策略匹配的签名私钥。工具包不带私钥，也不生成密钥。
+
+核对原件来源和摘要，确认目录里还没有 `boot-fox.img`，然后运行。
 
 ```sh
+sha256sum -c SHA256SUMS
+python3 patch_boot.py --boot "$ORIGINAL_BOOT" --payload payload.zip \
+    --output boot-fox.img --key "$Q20_AVB_KEY"
+```
+
+脚本只在本地生成 `boot-fox.img`，不联网、不读 USB，也不会刷机。新镜像能否启动取决于签名密钥和已有的 vbmeta 策略。**不要重锁 bootloader。**
+
+卸载时只恢复同一版 ROM、同一个槽的原始 boot。更新前按 ROM 的要求恢复原件，更新后重新备份。
+
+<details>
+<summary>脚本改了什么？为什么有些 boot 不能用？</summary>
+
+脚本要求 Q20 boot v2、原生 gzip/newc ramdisk 和 MTK DT 表。它保留原内核、页参数、cmdline、DT 表和压缩 ramdisk，追加一个负责选择启动方式的 newc 归档。正常开机时由原 init 接手 PID 1，进 Recovery 时加载同槽 DT 表后面的 XZ 数据。XZ 数据也在 AVB 校验范围内。
+
+加完启动入口后，ramdisk 得放进 LK 留出的 15 MiB 空间。v0、GKI、已经装过 OrangeFox 的 boot 和未知布局都会被拒绝。
+
+</details>
+
+## 在 Recovery 里安装
+
+安装器只改**另一槽的 boot**。比如从 A 槽进 Recovery，安装目标就是 B 槽。两种安装包都带有公开的 AOSP 测试密钥。安装前确认 bootloader 已解锁、目标槽备份可用，没有未完成的更新或快照合并。安装期间保持 USB 供电。
+
+### 另一槽已经正常进过系统
+
+用 `OrangeFox-q20-installer.img` 临时启动，在菜单里核对目标槽后再确认安装。安装器要求目标槽可启动且已标记为启动成功。写完会读回整个 boot，比对一致后才把目标槽设为下次启动槽。
+
+### 刚刷完兼容的 A/B ROM，还没重启
+
+留在 Recovery 里接着刷 `OrangeFox-q20-Installer.zip`。它修补刚刷入的 ROM 的 boot，不改 vbmeta、不清数据，也不切槽。下次从哪个槽启动由 ROM 安装程序决定。
+
+### 刷本地 OTA 时保留 OrangeFox
+
+从安装镜像启动，或进入之前用 Installer 装好的 OrangeFox。选中一个兼容的本地全量 A/B OTA，在滑动确认前勾选「刷入后保留 OrangeFox」。默认不勾选，更改刷包队列后需要重新勾选。
+
+看不到这一项时，先看看 OrangeFox 是怎么装的。PC 工具包里没有负责保留 OrangeFox 的安装程序。增量包、快照更新、一次选多个包或 ADB sideload 也不支持这个选项。
+
+ROM 安装成功后，安装器才会核对 OTA 声明的 boot 摘要并修补目标槽。即使 ROM 已装好，保留 OrangeFox 失败也会停止自动重启。
+
+**写入校验失败或无法确认启动槽时，不要重启或反复重试。** 先检查槽位和目标 boot，必要时恢复该槽的原件。不要回写旧 `para`。
+
+## FBE 实验版
+
+这版只支持 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥在 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。原厂 Keymaster 绑定到硬件的旧卷用这版解不开。
+
+实机验证过的是早期只读版，当时 B 槽用原厂 4.14.186 内核，没有设锁屏。现在的版本增加了读写和 MTP。PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，尚未验证。请保留原有凭据和恢复途径。
+
+找不到元数据密钥，或者 Android 还有待处理的检查点时，Recovery 不挂载 Data。正常情况下先只读挂载 `/data`，用户 0 解锁后再尝试切换成读写，把 `/data/media/0` 绑定到 `/sdcard`。`/metadata` 始终以 `ro,noload` 挂载。
+
+解锁后默认同时开 MTP 和 ADB。MTP 只共享 `/data/media/0`，可以在「挂载」页开关。切换时 USB 会重新枚举，传文件时别切。Linux 下有些 libmtp 客户端退出时会重置 USB，ADB 也可能短暂断开。软件 KeyMint 不提供硬件密钥保护，没设锁屏时，能进 Recovery 的人就能读写共享存储。只连接可信的电脑。
+
+**不要用 FBE 版格式化 Data 或清空内部存储。** 即便最初只读挂载，ext4 也可能回放日志，解锁后 OrangeFox 还可能写设置和日志。如果需要保留磁盘原始内容，请勿使用这个版本。
+
+常规 A/B 版格式化 Data 会清空两个槽共用的 userdata，连同 DSU 一起清掉。当前版本不会顺带格式化 `md_udc`，不要拿旧版 Recovery 执行这项操作。
+
+## A-only 独立 recovery
+
+`OrangeFox-q20-aonly-recovery.img` 只适用于没有 `_a`、`_b` 槽位后缀，且独立 recovery 分区恰好为 33554432 字节的机器。上面的 boot 修补、双槽安装和 OTA 保留步骤都不适用。
+
+**目前只收到一台机器能亮屏的反馈。** 触控、ADB、分区识别和刷写还没验证。试之前先备份原厂 recovery，确认即使进不了 Recovery 也能恢复。核对 bootloader 解锁状态、分区大小、原厂 recovery 头、内核、DT、触控和 AVB 策略。只有设备支持临时引导且确认兼容时才试启动。不要写 boot、vbmeta 或 super，也不要重锁。
+
+镜像沿用 Q20 原厂内核、内嵌 DT 表和 Himax 固件，`recovery` 描述符用公开 AOSP 测试密钥签名，原厂启动链未必信任它。编译时按 3.5 GiB 的 super 配置，运行时读取设备自己的动态分区元数据，镜像里没有分区布局或调整分区的脚本。
+
+A-only 不启用 Virtual A/B 和 Boot HAL，挂载表也没有 `/data`、`/metadata` 或 `/misc`。ADB、终端和刷包仍然能写盘。
+
+## 从源码编译
+
+在 Linux x86_64 的 Android 构建环境里准备 Git、支持 standalone manifest 的 repo、Bash、Python 3.11+（含 lzma）、OpenSSL、e2fsprogs、cpio、rsync、binutils、flex、bison 和 unzip。
+
+先把有权使用的原厂 Android 11 UFS/Himax 镜像按下面的文件名放进本仓。编译用原厂 boot，安装时用当前 ROM 的 boot。
+
+```text
+6843ad9dcb985335c2f35af4e5ab74969a14f0aa32b25e62f1f3325d028aed6c  inputs/stock-boot_a.img
+9001ba5eb677284a1240d977b5b07d9b6b8becbc167ee94c48cc90c24da0a1b8  inputs/stock-vendor_a.img
+```
+
+### 同步上游源码
+
+常规 A/B、FBE 和 A-only 共用产品名，补丁和编译选项却不同。**每种版本都要单独同步一份干净的 `FOX_TOP`**，不能共用上游工作树或 `out/target`。以下命令从本仓根目录运行。编 FBE 或 A-only 时，把第一行末尾的目录名换成 `fox_16.0-fbe` 或 `fox_16.0-aonly`。
+
+```bash
 export FOX_TOP="$PWD/upstream/fox_16.0"
 lock="$PWD/fox-16.0.lock.xml"
 mkdir -p "$FOX_TOP"
 (cd "$FOX_TOP" && repo init --standalone-manifest -u "file://$lock" && repo sync -j4)
+```
+
+`fox-16.0.lock.xml` 固定了 [OrangeFox](https://gitlab.com/OrangeFox/Manifest/-/tree/57c0eb5f6bba9474940d4009cb54388af89ad716)、AOSP、LineageOS、TeamWin、lptools 和 fontTools 4.49.0 的提交。这里的 25Q2 Binder 源码和 25Q4 ABI 描述有指针限定差异，`binder-ndk.patch` 引入了 [LineageOS 对应的声明和实现](https://github.com/LineageOS/android_frameworks_native/tree/26f530caefb3217766469d9731ee602c83f48e84/libs/binder/ndk)，保留原有 ABI 检查和基准文件。
+
+### 选一组命令编译和校验
+
+常规 A/B 版一次生成 PC 工具包、临时安装镜像和 Installer ZIP。
+
+```bash
 bash build.sh installer
 bash build.sh verify-installer
 bash build.sh verify-payload
+(cd out && sha256sum -c OrangeFox-q20-Installer.zip.sha256)
 ```
 
-构建前将依法取得的匹配输入置于本仓 `inputs/`（不入库）：
+只要 PC 工具包可以用 `bash build.sh build`，只要 Installer ZIP 则用 `bash build.sh installer-zip`。每次编译 OrangeFox 都会更新构建 ID 和时间戳，校验前不要再跑一次 `build`。
 
-- `stock-boot_a.img`，32 MiB boot v2，SHA-256 `6843ad9dcb985335c2f35af4e5ab74969a14f0aa32b25e62f1f3325d028aed6c`。
-- `stock-vendor_a.img`，Android 11 UFS/Himax vendor 基座，SHA-256 `9001ba5eb677284a1240d977b5b07d9b6b8becbc167ee94c48cc90c24da0a1b8`。
+FBE 版只生成 PC 工具包。
 
-`build.sh` 应用 Soong 兼容、显示、安装与 OTA 补丁；`prepare` 核对输入并从 boot 提取内核、DT、首阶段文件及 MTK HAL，从 vendor 提取 Himax 固件，再生成字体子集和 `device/huaruian/q20`。仅可在脚本管理的设备副本中自动同步。`build` 编译 PC 版，`installer` 一次编译 PC 版、安装介质及 ZIP，`installer-zip` 仅生成 ZIP。OrangeFox 会重新生成时间戳和构建 ID；验收同一批次时不要在编译和校验之间再次运行 `build`。不保证不同批次镜像逐字节相同。`verify-payload` 和 `verify-installer` 重验输出。NixOS 有 nix-ld 和 bubblewrap 时以 `nixos.sh` 代替 `build.sh`，依赖仍需在 PATH。`standalone`、`diag` 仅用于开发诊断，不可替代正常启动链。
+```bash
+bash build.sh fbe
+bash build.sh verify-fbe
+```
 
-## A-only 独立 recovery 试验版
+A-only 版生成独立 recovery 镜像。
 
-使用另一份按上文同步的干净 `FOX_TOP` 和相同的两个 Q20 输入。两种目标共享产品名，使用不同的 OrangeFox 补丁和编译选项，不能共用上游工作树或 `out/target`。
-
-```sh
+```bash
 bash build.sh aonly
 bash build.sh verify-aonly
 (cd out && sha256sum -c OrangeFox-q20-aonly-recovery.img.sha256)
 ```
 
-`out/OrangeFox-q20-aonly-recovery.img` 只面向无槽位后缀、独立 33554432 字节 `recovery` 的试验机。使用已审计的 Q20 原厂内核、内嵌 DT 表和 Himax 触控固件，以公开 AOSP 测试密钥给 `recovery` 描述符签名。编译配置假定 super 为 3.5 GiB，运行时从设备读取动态分区元数据。镜像不含 super 布局或分区调整脚本。未启用 Virtual A/B、Boot HAL、双槽安装与 OTA 保留。挂载表省略 `/data`、`/metadata`、`/misc`，不提供解密和 MTP。ADB、终端和刷包仍能写盘，不能把它当作写保护环境。
+脚本会应用编译和设备补丁，校验输入，提取内核、DT、Himax 固件，并为 A/B 版提取首阶段文件和 MTK HAL。中文字体子集和设备树副本也在这一步生成。要改设备配置，请改本仓的 `device/huaruian/q20`。`$FOX_TOP` 里的受管副本会在下次准备时重新同步。
 
-已有一台 A-only 实机反馈可以亮屏，触控、ADB、分区识别和刷写尚未验证。先备份本机原厂 recovery 并确认有独立恢复路径，再核对 bootloader 解锁状态、分区精确字节数、原厂 recovery 头、内核、DT、触控及 AVB 策略。测试签名不代表原厂信任。仅在设备支持临时引导且确认兼容后试启动，先检查画面、触控、ADB 和分区识别。不要写入 boot、vbmeta 或 super，不要重锁。以下 A/B 安装说明不适用于此镜像。
+`bash build.sh prepare` 只做常规版的准备工作。`standalone` 和 `diag` 只用于开发诊断。NixOS 配好 nix-ld 和 bubblewrap 后，把命令里的 `build.sh` 换成 `nixos.sh`，其他依赖仍需放在 PATH 里。
 
-## A/B Data 读写实验版
+## 本地测试
 
-用户 0 解锁后，OrangeFox 默认通过 MTP 提供内部共享存储 `/data/media/0`，同时保留 ADB。可在「挂载」页开关 MTP。切换时 USB 会重新枚举，传输文件时请勿切换。Linux 的 libmtp 客户端退出时可能重置整个 USB 设备，导致 ADB 短暂断开。未解锁时无法启用 MTP。仅连接可信电脑。
-
-仅适用于当前 Q20 LineageOS 23.2 调试版用软件 KeyMint 初始化的 ext4 FBE v2 卷。密钥目录为 `/metadata/vold/q20_d12_b`，`/metadata` 对应 `md_udc`。软件实现不提供硬件密钥保护，不能替代原厂 Keymaster 打开硬件绑定的旧卷。无锁屏时能进入 Recovery 的人可直接读写共享存储。
-
-用上面的锁定清单单独同步一个干净的 `FOX_TOP`，设置同样的原厂输入，运行 `bash build.sh fbe` 和 `bash build.sh verify-fbe`。使用下方 PC 步骤时进入 `out/OrangeFox-q20-fbe/`，保留该 ROM 未加装 Recovery 的原始 boot。不要把 `payload.zip` 当卡刷包，也不要在已装 OrangeFox 的 boot 上叠加。
-
-Recovery 先只读挂载 `/data`，允许 ext4 在需要时回放日志。用户 0 解锁成功后才尝试原地切换为读写，再将 `/data/media/0` 绑定到 `/sdcard`。OrangeFox 也可能写入设置和日志。`/metadata` 仍以 `ro,noload` 挂载。缺少元数据密钥或 Android 有待处理的检查点时不挂载 Data。禁止在此版本格式化 Data 或清空内部存储。请勿用它执行需要保持磁盘逐字节不变的操作。
-
-原厂 4.14.186 内核已在 B 槽只读版上验证无锁屏解密。PIN、图案和密码还依赖原厂 Gatekeeper 与 TrustKernel，尚未验证。请保留现有凭据和恢复路径。
-
-## 使用与限制
-
-- `out/OrangeFox-q20/` 是 PC 工具包，`payload.zip` 不是卡刷包。只处理自己当前 ROM 的原始 boot 分区完整回读。运行前核对来源与摘要，输出文件须不存在。工具不联网、不读取 USB、不刷机、不生成密钥。
+测试安装器的选槽逻辑只需要 C++17 编译器，不用连接平板或准备原厂镜像。
 
 ```sh
-cd out/OrangeFox-q20
-sha256sum -c SHA256SUMS
-python3 patch_boot.py --boot "$ORIGINAL_BOOT" --payload payload.zip --output boot-fox.img --key "$Q20_AVB_KEY"
+mkdir -p out
+c++ -std=c++17 tests/install_slot.cpp -o out/slots && out/slots
 ```
 
-- 保留原 kernel、DT 表、页参数、cmdline 和压缩 ramdisk 字节；附加 newc 分流入口，XZ 置于 DT 表后且受 AVB 覆盖。正常启动将 PID 1 交还原 init；Recovery 读取同槽载荷。要求原生 gzip/newc、MTK DT 表、15 MiB LK ramdisk 窗口和匹配的 AVB 签名策略；拒绝 v0、GKI、重复修补和未知布局。不可重锁。
-- `out/OrangeFox-q20-installer.img` 是临时安装介质，菜单安装到另一槽，写入回读一致后才设置下次启动槽。`out/OrangeFox-q20-Installer.zip` 用于刷入兼容 ROM 后、不离开 Recovery 的同一会话，修补另一槽，不改 vbmeta、不切槽、不清数据。两者含**公开 AOSP 测试密钥**，不是生产签名。PC 版不含安装器私钥。
-- 本地单包全量 A/B OTA 可在滑动前勾选「刷入后保留 OrangeFox」，默认关闭，更改队列后重置。ROM 成功后才修补目标槽；失败停止自动重启。增量、快照、多包、ADB sideload 不适用。确认当前槽、更新合并状态、供电、目标 boot 和可恢复的原件，不要重放 para。卸载时只恢复本次 ROM 同槽未修补原件。更新前按 ROM 要求恢复原 boot，更新后重新取样。
-- 格式化 Data 会清空两个槽共用的 userdata 和 DSU；不连带格式化 `md_udc`（实际 `/metadata`）。不可用旧 Recovery 执行这项操作。真机操作需另行授权，写后完整回读；失败不要重启或盲目重试。
+有常规版 PC 工具包后，可以用 `python3 tests/patch_matrix.py out/pc-test` 测试 boot 修补。请指定一个新目录存放结果。除了编译用的镜像，还要准备 `inputs/stock-boot_b.img`、`inputs/qemu-arm64/inputs/boot.img`（兼容的 LineageOS boot v2）和 `inputs/legacy/boot-v0.img`。可用 `--current` 额外指定当前 ROM 的原始 boot。
 
-## 回归与许可
+`tests/qemu_boot.py` 和各个 guest 测试需要 ARM64 QEMU、VirtIO、交叉编译器和本地测试文件。`keep_gui_guest.py` 和 `ab_guest.py` 都要设置 `HALVM`。后者还需要 OTA 工具环境，以及指向 LineageOS 设备仓 `release/` 的 `Q20_RELEASE_TOOLS`。模拟器测不到真机 LK、触控和 Android 桌面启动情况。
 
-`c++ -std=c++17 tests/install_slot.cpp -o out/slots && out/slots` 检查槽位决策。`python3 tests/patch_matrix.py out/pc-test` 需要额外 `inputs/stock-boot_b.img`、`inputs/qemu-arm64/inputs/boot.img`（适配的 LOS boot v2）、`inputs/legacy/boot-v0.img`。`--current` 可传入另一份原始 boot。`tests/qemu_boot.py` 及 guest 用例使用隔离的 QEMU ARM64、VirtIO、交叉编译器和本地夹具，不等于 LK、触控或桌面验收。只有跨项目的 `ab_guest.py` 需另设 `Q20_RELEASE_TOOLS` 指向 Lineage 设备仓 `release/`，并提供对应 OTA 工具环境及 `HALVM`。
+## 许可
 
-保留原文件版权声明；补丁适用对应 OrangeFox/TWRP、AOSP、LineageOS 项目的许可证，avbtool 见 upstream `external/avb/LICENSE`，WenQuanYi 字体及其子集须遵守原字体许可。OEM 二进制和未明确授权代码不因本仓存在而获得再发布权。设置私有远端可用 `git remote add cnb "$Q20_RECOVERY_CNB_URL"`；密钥、输入、夹具及 `out/` 不入 Git。发行前另核实内核 GPL 对应源码和全部分发许可。
+保留原文件版权声明。补丁沿用相应 OrangeFox/TWRP、AOSP 和 LineageOS 项目的许可，avbtool 见上游 `external/avb/LICENSE`，文泉驿字体和子集遵循原字体许可。密钥、原厂输入、测试文件和 `out/` 不入 Git。发布前请核实内核 GPL 对应源码和其他文件的再分发许可，尤其是原厂二进制和未标明授权的代码。
