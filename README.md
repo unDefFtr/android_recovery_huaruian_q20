@@ -101,6 +101,24 @@ A-only 不启用 Virtual A/B 和 Boot HAL，挂载表也没有 `/data`、`/metad
 9001ba5eb677284a1240d977b5b07d9b6b8becbc167ee94c48cc90c24da0a1b8  inputs/stock-vendor_a.img
 ```
 
+### 用 CNB 编译 FBE 版
+
+维护者在本仓 `fox_16.0` 分支运行下面的命令。电脑上要有 Python 3.11+、Git、Git LFS、curl 和已登录的 CNB CLI。上面的两份原厂镜像要有权上传。输出目录不要提前建。
+
+```bash
+# GitHub 更新后，把分支和标签同步到本项目的 CNB 私有镜像
+bash .cnb/sync-github.sh
+# 只检查输入、仓库可见性和版本，不上传、不计构建核时
+python3 .cnb/run.py inputs /path/to/new-output --check
+# 编译，下载后解开 PC 工具包
+python3 .cnb/run.py inputs /path/to/new-output
+tar -xf /path/to/new-output/OrangeFox-q20-fbe.tar -C /path/to/new-output
+```
+
+本地、GitHub 和 CNB 分支头要一致。推送不会自动构建。32 核任务只缓存 `.repo`，每次从空 `out/` 编译。默认按任务超时上限加余量检查免费额度，`--extra-core-hours N` 允许本月累计超出免费额度最多 N 核时，可能产生费用。
+
+请保持电脑联网直到下载完成。原厂输入作为临时私有提交附件上传，结束后删除，中断时最长保留一天。工具包和 `metrics.txt` 保留 14 天。**有附件时不要把 CNB 镜像改成公开。**
+
 ### 同步上游源码
 
 常规 A/B、FBE 和 A-only 共用产品名，补丁和编译选项却不同。**每种版本都要单独同步一份干净的 `FOX_TOP`**，不能共用上游工作树或 `out/target`。以下命令从本仓根目录运行。编 FBE 或 A-only 时，把第一行末尾的目录名换成 `fox_16.0-fbe` 或 `fox_16.0-aonly`。

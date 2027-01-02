@@ -1,0 +1,13 @@
+fox_16.0:
+  api_trigger:
+    - runner:
+        tags: cnb:arch:amd64
+        cpus: 32
+      docker:
+        image: python:3.12-bookworm
+        volumes:
+          - fox-5ad085ce:/workspace/bench/fox/.repo:copy-on-write
+      stages:
+        - name: Build and verify OrangeFox FBE + MTP
+          timeout: 100m
+          script: bash .cnb/build.sh
