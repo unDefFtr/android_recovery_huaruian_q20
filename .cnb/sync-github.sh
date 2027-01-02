@@ -22,8 +22,10 @@ export PLUGIN_TARGET_URL=https://cnb.cool/unDefFtr/android-${kind}-huaruian-q20.
 git clone -q "$src" "$work/src"
 cd "$work/src"
 git remote set-url --push origin DISABLED
+# The CNB credential helper only authenticates configured remotes.
+git remote add mirror "$PLUGIN_TARGET_URL"
 refs origin > "$work/expected"
-refs "$PLUGIN_TARGET_URL" > "$work/existing"
+refs mirror > "$work/existing"
 if [[ ! -s $work/existing ]]; then
     PLUGIN_BRANCH=$(git branch --show-current) sh "$work/plugin/entrypoint.sh"
 fi
